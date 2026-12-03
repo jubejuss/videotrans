@@ -6,6 +6,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -213,8 +214,27 @@ def words_to_result(words: list[dict], new_turn_gap: float = 2.0) -> dict:
     return {"speakers": {"S1": {}}, "sections": [{"type": "speech", "turns": tjs}]}
 
 
-def transcribe(cfg: AsrConfig, wav: Path, lang: str, job_dir: Path, log=print) -> Path:
-    """→ job_dir/result.json (vahemälu: kui olemas, ei tehta uuesti)."""
+_PROGRESS_RE = re.compile(r"progress\s*=\s*(\d+)\s*%")
+
+
+def _run_whisper(cmd: list[str], logf, timeout_s: float, progress=None) -> int:
+    """whisper-cli väljund logifaili rida-realt; `-pp` edenemisread → progress(protsent)."""
+    p = osutil.popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    timer = threading.Timer(timeout_s, p.kill)
+    timer.start()
+    try:
+        for line in p.stdout:
+            logf.write(line)
+            m = _PROGRESS_RE.search(line) if progress else None
+            if m:
+                progress(int(m.group(1)))
+        return p.wait()
+    finally:
+        timer.cancel()
+
+
+def transcribe(cfg: AsrConfig, wav: Path, lang: str, job_dir: Path, log=print, progress=None) -> Path:
+    """→ job_dir/result.json (vahemälu: kui olemas, ei tehta uuesti). `progress(protsent)` valikuline."""
     result_json = job_dir / f"result-{lang}.json"
     if result_json.exists():
         return result_json
@@ -234,13 +254,13 @@ def transcribe(cfg: AsrConfig, wav: Path, lang: str, job_dir: Path, log=print) -
     log(f"  kõnetuvastus ({lang}, {model.name})…")
     with open(job_dir / "asr.log", "w", encoding="utf-8") as logf:
         try:
-            r = osutil.run(cmd, stdout=logf, stderr=subprocess.STDOUT, timeout=cfg.timeout_hours * 3600)
+            code = _run_whisper(cmd, logf, cfg.timeout_hours * 3600, progress)
         except FileNotFoundError as e:
             raise AsrError(f"{cfg.whisper_bin} puudub ({osutil.install_hint('whisper')})") from e
     wj_path = base.with_suffix(".json")
-    if r.returncode != 0 or not wj_path.exists():
+    if code != 0 or not wj_path.exists():
         tail = (job_dir / "asr.log").read_text(encoding="utf-8", errors="replace")[-1200:]
-        raise AsrError(f"whisper.cpp ebaõnnestus (kood {r.returncode}):\n{tail}")
+        raise AsrError(f"whisper.cpp ebaõnnestus (kood {code}):\n{tail}")
     words = whisper_json_to_words(json.loads(wj_path.read_text(encoding="utf-8", errors="replace")))
     if not words:
         raise AsrError("kõnetuvastus andis tühja tulemuse – kas videol on heli?")

@@ -339,3 +339,49 @@ def test_summary_prompt_follows_transcript_language():
     words = [subtitles.Word("Tere.", 0.0, 1.0, "", 0)]
     summary.generate(summary.SummaryConfig(), words, "t", "en", run=run)
     assert "SAMAS KEELES" in seen["p"] and "inglise keeles" in seen["p"]
+
+
+def test_progress_events_for_gui(env, monkeypatch, capsys):
+    cfg, video = env
+    fw = Path(cfg.asr.whisper_bin)
+    fw.write_text(FAKE_WHISPER.replace("lang = a[", 'print("whisper_print_progress_callback: progress =  50%", file=sys.stderr)\nlang = a['))
+    monkeypatch.setattr(cli, "load", lambda: cfg)
+    code = cli.main(["--progress", "-l", "et", "--no-summary", "--screen-recording", str(video)])
+    out = capsys.readouterr().out.splitlines()
+    assert code == 0
+    assert "@file 1 1 Minu video (1).mp4" in out
+    assert "@progress asr 50" in out
+    assert any(l.startswith("@output ") and l.endswith(".et.srt") for l in out)
+    assert cfg.vision.keyframes_only is False and cfg.vision.scene_threshold == cli.SCREEN_SCENE_THRESHOLD
+
+
+def test_model_download_resumes(tmp_path, monkeypatch):
+    from videotrans import models
+    data = b"0123456789" * 1000
+
+    class Resp:
+        def __init__(self, req):
+            rng = req.get_header("Range")
+            self.start = int(rng.split("=")[1].rstrip("-")) if rng else 0
+            self.status = 206 if rng else 200
+            self.headers = {"Content-Length": str(len(data) - self.start)}
+            self.pos = self.start
+
+        def read(self, n):
+            chunk = data[self.pos:self.pos + n]
+            self.pos += len(chunk)
+            return chunk
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+    monkeypatch.setattr(models.urllib.request, "urlopen", lambda req, **kw: Resp(req))
+    dest = tmp_path / "m.bin"
+    (tmp_path / "m.bin.part").write_bytes(data[:4000])
+    seen = []
+    models.download("https://example.invalid/m.bin", dest, progress=lambda g, t: seen.append((g, t)), chunk=1000)
+    assert dest.read_bytes() == data
+    assert seen[-1] == (len(data), len(data))

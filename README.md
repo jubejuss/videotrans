@@ -4,6 +4,47 @@
 
 ---
 
+## Kiirstart: rakendus (soovitatav)
+
+Kõige lihtsam on kasutada valmis rakendust. Sinna on ffmpeg ja whisper.cpp juba sisse pandud, Homebrew'd, Pythonit ega terminali pole vaja.
+
+| | Fail | Nõuded |
+|---|---|---|
+| macOS | `Videotrans-<versioon>-macOS-arm64.dmg` | Apple Silicon (M1 või uuem), macOS 13+ |
+| Windows | `Videotrans-Setup-<versioon>-Windows-x64.exe` | Windows 10 (22H2) või 11, 64-bitine |
+
+Failid on GitHubi lehel **Releases** (või Actions → build → viimane käivitus → Artifacts).
+
+1. **Paigalda.**
+   - macOS: ava DMG ja lohista **Videotrans** kausta **Applications**.
+   - Windows: käivita paigaldaja. Administraatori õigusi pole vaja.
+2. **Esimene avamine.** Rakendus ei ole Apple'i ega Microsofti juures allkirjastatud (selleks on vaja tasulist arendajakontot), seega süsteem hoiatab:
+   - macOS: topeltklõps → hoiatusaknas **Valmis**. Siis  → **Süsteemiseaded → Privaatsus ja turvalisus**, keri alla ja vajuta **Ava ikkagi** (Open Anyway), sisesta parool ja ava rakendus uuesti. Kui macOS ütleb „kahjustatud“ (damaged), käivita Terminalis `xattr -dr com.apple.quarantine /Applications/Videotrans.app`.
+   - Windows: sinises SmartScreeni aknas **Rohkem teavet → Käivita ikkagi**.
+
+   Seda on vaja teha ainult üks kord.
+3. **Mudelid.** Esimesel käivitusel pakub rakendus mudelid alla laadida (~2,2 GB; eesti keel, vaikuse tuvastus ning muud keeled ja automaatne keeletuvastus). Allalaadimist näeb edenemisribal; katkenud allalaadimine jätkub sealt, kus pooleli jäi. NVIDIA videokaardiga Windowsis pakutakse lisaks CUDA kiirendust.
+4. **Claude Code** (valikuline, kokkuvõtte ja video-analüüsi jaoks). Rakendus näitab real **Claude**, kas see on paigaldatud ja sisse logitud. Nupp **Paigalda…** / **Logi sisse…** avab terminaliakna, mis teeb paigalduse ja avab brauseris sisselogimise; pärast vajuta **Kontrolli uuesti**. Ilma Claude Code'ita teeb rakendus ikkagi subtiitrid ja transkriptsiooni.
+5. **Kasuta.** Lohista video aknasse (või macOS-is Docki ikoonile, Windowsis töölaua ikoonile või paremklõps → **Saada → Videotrans**), vali keel ja valikud ning vajuta **Alusta**. Edenemine on näha ribal; valmis failid ilmuvad loetellu (topeltklõps avab) ja **Ava kaust** näitab neid Finderis / Exploreris.
+
+Valikud aknas:
+
+| Valik | Mida teeb | Käsureal |
+|---|---|---|
+| Keel | Automaatne (soovitatav) või kindel keel | `-l` |
+| Kokkuvõte ja peatükid | `claude -p` abil, vajab Claude Code'i | `--no-summary` välja |
+| Loe ka ekraanil olevat teksti | video-analüüs, vt [4C](#c-video-analüüs-valikuline) | `--vision` |
+| Video tüüp: ekraanisalvestus, slaidid, demo | video-analüüs vaatab kõiki kaadreid ja märkab väiksemaid muutusi (aeglasem) | `--screen-recording` |
+| Tulemused | video kõrvale või valitud kausta | `-o` |
+
+Rakendus kasutab sama seadistust (`~/.config/videotrans/config.toml`), mudelikausta ja vahemälu kui käsureatööriist, nii et mõlemat saab kasutada korraga. Rakenduse sees on ka käsureatööriist: macOS-is `/Applications/Videotrans.app/Contents/MacOS/videotrans-cli`, Windowsis `%LOCALAPPDATA%\Programs\Videotrans\videotrans-cli.exe`.
+
+Inteli Maci jaoks rakendust pole: kasuta [käsurea paigaldust](#3a-macos).
+
+Allpool on kirjas käsurea paigaldus ja kõik üksikasjad.
+
+---
+
 ## 1. Mida see teeb
 
 1. Eraldab videost heli (16 kHz mono WAV). Kui fail on OneDrive'is või iCloudis ainult pilves, laaditakse see enne alla.
@@ -297,7 +338,7 @@ videotrans -l et --vision $HOME\Desktop\demo.mp4
 Remove-Item Env:VIDEOTRANS_CONFIG     # tagasi tavaseadistusele
 ```
 
-`VIDEOTRANS_CONFIG` asendab põhiseadistuse selle käivituse jaoks (seadeid ei liideta). Kui sul on põhiseadistuses muid muudatusi, kopeeri need ka eraldi faili. Kui teed ekraanisalvestusi sageli, pane `scene_threshold = 0.1` lihtsalt põhiseadistusse (vt [Seadistus](#6-seadistus-valikuline)).
+`VIDEOTRANS_CONFIG` asendab põhiseadistuse selle käivituse jaoks (seadeid ei liideta). Kui sul on põhiseadistuses muid muudatusi, kopeeri need ka eraldi faili. Lihtsam: `videotrans --vision --screen-recording demo.mp4` teeb sama ühe lülitiga (lisaks vaadatakse kõiki kaadreid, mitte ainult võtmekaadreid, sest ekraanisalvestustes on neid harva). Kui teed ekraanisalvestusi sageli, pane `scene_threshold = 0.1` ja `keyframes_only = false` lihtsalt põhiseadistusse (vt [Seadistus](#6-seadistus-valikuline)).
 
 ---
 
@@ -492,9 +533,46 @@ src/videotrans/
   vision.py     valikuline video-analüüs: kaadrid + parandused (claude -p)
   config.py     ~/.config/videotrans/config.toml
   osutil.py     platvormi erisused: kaustad, programmide leidmine, teavitus, Finder/Explorer
+  gui.py        graafiline rakendus (PySide6); töö käib `videotrans --progress` alamprotsessina
+  runtime.py    rakenduse keskkond: kaasapandud programmid, Claude Code'i kontroll, CUDA allalaadimine
+  models.py     mudelite allalaadimine (jätkub katkestusest)
+packaging/      paigaldajate ehitus (PyInstaller, DMG, Inno Setup); vt allpool
 tests/          testid võltsitud whisper-cli-ga
 install.sh      macOS: paigaldus, mudelid ja Videotrans.app
 install.ps1     Windows: paigaldus, whisper.cpp, mudelid ja otseteed (install.cmd käivitab selle)
 ```
 
 Testid kasutavad võltsitud `whisper-cli` skripti ja käivituvad macOS-is ning Linuxis. Windowsi eriosa (kaustad, `.cmd`-failide leidmine, teavitus, Explorer) testitakse platvormi võltsides.
+
+### Graafiline rakendus ja paigaldajad
+
+Rakendus arenduskeskkonnas:
+```bash
+.venv/bin/pip install -e '.[dev,gui]'
+.venv/bin/videotrans-gui
+```
+
+Paigaldajad ehitab GitHub Actions (`.github/workflows/build.yml`): käsitsi **Actions → build → Run workflow** või sildiga, mis lisab failid ka väljalaskesse:
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+Mis sisse läheb:
+- **macOS** (`macos-14`, Apple Silicon): whisper.cpp ehitatakse lähtekoodist staatiliselt (Metal sees), ffmpeg/ffprobe on staatilised binaarid ([eugeneware/ffmpeg-static](https://github.com/eugeneware/ffmpeg-static)). Tulemus on `Videotrans.app` ad-hoc allkirjaga DMG-s.
+- **Windows** (`windows-latest`): whisper.cpp ametlik CPU-väljalase ja staatiline ffmpeg; Inno Setup teeb kasutajapõhise paigaldaja (`%LOCALAPPDATA%\Programs\Videotrans`). NVIDIA kiirenduse (CUDA) laadib rakendus vajadusel ise juurde.
+- Versioonid on failis `packaging/versions.env`. Mudeleid paigaldajas pole: need laaditakse esimesel käivitusel.
+- Mõlemas töös käivitub kiirtest (`packaging/smoke_test.sh`): pakendatud käsureatööriist transkribeerib väikese mudeliga näidisfaili.
+
+Lokaalselt Macis:
+```bash
+.venv/bin/pip install -e '.[build]' cmake
+bash packaging/fetch_tools_mac.sh
+.venv/bin/pyinstaller --noconfirm packaging/videotrans.spec
+bash packaging/make_dmg.sh
+```
+
+**Allkirjastamine.** Ilma allkirjata hoiatavad macOS (Gatekeeper) ja Windows (SmartScreen) esimesel avamisel; mööda saamise juhis on [Kiirstardis](#kiirstart-rakendus-soovitatav) ning paigaldajate kõrval failides `README-FIRST-*.txt`. Hoiatuste kaotamiseks on vaja:
+- macOS: Apple Developer Program (99 USD aastas), Developer ID sertifikaat, allkiri `codesign --options runtime` ja notariseerimine `xcrun notarytool`;
+- Windows: koodiallkirjastamise sertifikaat (nt Azure Trusted Signing) ja `signtool`.
+Mõlema jaoks saab lisada sammud `build.yml`-i, kui sertifikaadid on GitHubi saladustes olemas.
+

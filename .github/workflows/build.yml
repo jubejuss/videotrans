@@ -1,0 +1,85 @@
+# Paigaldajad: macOS (DMG, Apple Silicon) ja Windows (Inno Setup EXE).
+# Käivitub sildi v* peale (ja lisab failid GitHubi väljalaskesse) või käsitsi (Actions → build → Run workflow).
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python packages
+        run: pip install pyinstaller pyside6 certifi pytest -e .
+      - name: Bundled tools (whisper.cpp, ffmpeg)
+        run: bash packaging/fetch_tools_mac.sh
+      - name: Tests
+        run: PATH="$PWD/packaging/bin:$PATH" python -m pytest -q
+      - name: Build app
+        run: pyinstaller --noconfirm packaging/videotrans.spec
+      - name: Smoke test (bundled tools, tiny model)
+        run: bash packaging/smoke_test.sh dist/Videotrans.app/Contents/MacOS/videotrans-cli
+      - name: DMG
+        run: bash packaging/make_dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: dist/*.dmg
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python packages
+        run: pip install pyinstaller pyside6 certifi -e .
+      - name: Bundled tools (whisper.cpp, ffmpeg)
+        shell: pwsh
+        run: ./packaging/fetch_tools_win.ps1
+      - name: Build app
+        run: pyinstaller --noconfirm packaging/videotrans.spec
+      - name: Smoke test (bundled tools, tiny model)
+        shell: bash
+        run: bash packaging/smoke_test.sh dist/Videotrans/videotrans-cli.exe
+      - name: Installer
+        shell: pwsh
+        run: |
+          $ver = python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])"
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          } else { $iscc = 'iscc' }
+          & $iscc "/DAppVersion=$ver" packaging\videotrans.iss
+          if ($LASTEXITCODE -ne 0) { throw 'iscc failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/*.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Videotrans $GITHUB_REF_NAME" \
+            --notes "Paigaldajad: macOS (Apple Silicon) .dmg ja Windows .exe. Juhend: README, osa „Rakendus“." \
+            || gh release upload "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --clobber

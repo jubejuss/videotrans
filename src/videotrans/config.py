@@ -44,6 +44,7 @@ CONFIG_TEMPLATE = """# videotrans – seadistus. Kõik väljad on valikulised; k
 # command = ["claude", "-p", "--output-format", "text", "--allowedTools", "Read"]
 # interval_s = 30.0         # vähemalt üks kaader iga N sekundi järel
 # scene_threshold = 0.3     # stseenivahetuse tundlikkus (väiksem = rohkem kaadreid)
+# keyframes_only = true     # false = vaata kõiki kaadreid (aeglasem; ekraanisalvestustes vajalik)
 # max_frames = 40           # kaadrite ülempiir ühe video kohta
 # ui_moments = true         # lisakaadrid hetkedel, kui kõneleja osutab ekraanile („vajutad siia“)
 # max_ui_frames = 30        # osutamishetkede kaadrite ülempiir
@@ -87,6 +88,7 @@ class VisionConfig:
     interval_s: float = 30.0
     scene_threshold: float = 0.3
     min_gap_s: float = 2.0
+    keyframes_only: bool = True
     max_frames: int = 40
     ui_moments: bool = True
     max_ui_frames: int = 30

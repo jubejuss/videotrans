@@ -62,6 +62,16 @@ def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     return subprocess.run(resolve(cmd), **kw)
 
 
+def popen(cmd: list[str], **kw) -> subprocess.Popen:
+    """Nagu `run`, aga ei oota lõppu (väljundi lugemiseks jooksvalt, nt edenemine)."""
+    if kw.get("text"):
+        kw.setdefault("encoding", "utf-8")
+        kw.setdefault("errors", "replace")
+    if IS_WIN:
+        kw.setdefault("creationflags", getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+    return subprocess.Popen(resolve(cmd), **kw)
+
+
 def sibling_tool(tool: str, name: str) -> str:
     """Sama kausta teine programm, nt ffmpeg → ffprobe (sh .exe-laiend Windowsis)."""
     found = which(tool)

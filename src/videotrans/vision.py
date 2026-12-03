@@ -33,7 +33,7 @@ _PTS_RE = re.compile(r"pts_time:\s*([0-9.]+)")
 def extract_frames(asr_cfg: AsrConfig, cfg: VisionConfig, video: Path, out_dir: Path) -> list[tuple[float, Path]]:
     """Stseenivahetused (uus slaid/kaader) + vähemalt iga `interval_s` järel üks kaader.
 
-    Ainult võtmekaadrid (kiire ka pikkade videote puhul). Tagastab [(aeg sekundites, jpg), …],
+    Vaikimisi ainult võtmekaadrid (kiire ka pikkade videote puhul); ekraanisalvestuse režiimis kõik kaadrid. Tagastab [(aeg sekundites, jpg), …],
     kokku kuni `max_frames`. Helifaili puhul tühi loend.
     """
     if out_dir.exists():
@@ -44,7 +44,9 @@ def extract_frames(asr_cfg: AsrConfig, cfg: VisionConfig, video: Path, out_dir: 
     sel = (f"gt(scene\\,{cfg.scene_threshold})"
            f"+isnan(prev_selected_t)+gte(t-prev_selected_t\\,{cfg.interval_s})")
     vf = f"select='{sel}',showinfo,scale='min({cfg.width}\\,iw)':-2"
-    cmd = [asr_cfg.ffmpeg_bin, "-nostdin", "-hide_banner", "-skip_frame", "nokey", "-i", str(video),
+    # Ainult võtmekaadrid on kiire, aga ekraanisalvestustes on neid harva (slaidivahetus jääks nägemata)
+    skip = ["-skip_frame", "nokey"] if cfg.keyframes_only else []
+    cmd = [asr_cfg.ffmpeg_bin, "-nostdin", "-hide_banner", *skip, "-i", str(video),
            "-an", "-vf", vf, "-fps_mode", "vfr", "-q:v", "4", str(out_dir / "f_%05d.jpg")]
     try:
         r = osutil.run(cmd, capture_output=True, text=True, timeout=cfg.timeout_s)
