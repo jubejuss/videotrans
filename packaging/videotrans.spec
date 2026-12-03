@@ -36,6 +36,8 @@ if IS_MAC:
     app = BUNDLE(coll, name="Videotrans.app", bundle_identifier="ee.videotrans.app", version=VERSION,
                  info_plist={
                      "CFBundleDisplayName": "Videotrans",
+                     # PyInstaller võtab selle viimase EXE (konsooliga videotrans-cli) järgi → aken ei ilmuks
+                     "LSBackgroundOnly": False,
                      "CFBundleShortVersionString": VERSION,
                      "LSMinimumSystemVersion": "13.0",
                      "NSHighResolutionCapable": True,
