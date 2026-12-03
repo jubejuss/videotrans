@@ -2,6 +2,8 @@
 
 `videotrans` teeb video- või helifailist **subtiitrid** (SRT/VTT), **transkriptsiooni** (Markdown/tekst) ning **kokkuvõtte ja peatükid**. Kõnetuvastus käib täielikult sinu arvutis, internetti on vaja ainult kokkuvõtte ja valikulise video-analüüsi jaoks.
 
+Plaanitud ja arutlusel olevad uued funktsioonid on failis [ROADMAP.md](ROADMAP.md).
+
 ---
 
 ## Kiirstart: rakendus (soovitatav)
@@ -580,3 +582,4 @@ bash packaging/make_dmg.sh
 - Windows: koodiallkirjastamise sertifikaat (nt Azure Trusted Signing) ja `signtool`.
 Mõlema jaoks saab lisada sammud `build.yml`-i, kui sertifikaadid on GitHubi saladustes olemas.
 
+**Tulevikuplaanid.** Uute funktsioonide ideed ja nende staatus on failis [ROADMAP.md](ROADMAP.md).
