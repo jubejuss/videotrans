@@ -9,7 +9,8 @@ VIDEOTRANS – PAIGALDAMINE (Windows)
    korral pakutakse ka kiirendust (CUDA), mis teeb kõnetuvastuse mitu korda kiiremaks.
 
 3. Kokkuvõtte ja peatükkide jaoks on vaja Claude Code'i ja tasulist Claude'i plaani
-   (Pro, Max, Team või Enterprise). Rakendus näitab, kas see on olemas, ja aitab paigaldada.
+   (Pro, Max, Team või Enterprise). Rakenduses on nupp „Paigalda ja logi sisse…“: see paigaldab
+   Claude Code'i ja avab brauseris sisselogimise, terminali pole vaja.
    Windowsis on Claude Code'i jaoks vaja ka Git for Windowsit: https://git-scm.com/download/win
    Ilma Claude Code'ita saad ikkagi subtiitrid ja transkriptsiooni.
 

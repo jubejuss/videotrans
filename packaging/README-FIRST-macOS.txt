@@ -18,7 +18,7 @@ VIDEOTRANS – PAIGALDAMINE (macOS)
    internetti ja mõni minut aega. Hiljem töötab kõnetuvastus ilma internetita.
 
 4. Kokkuvõtte ja peatükkide jaoks on vaja Claude Code'i ja tasulist Claude'i plaani
-   (Pro, Max, Team või Enterprise). Rakendus näitab, kas see on olemas, ja aitab paigaldada
-   (nupp „Paigalda…“). Ilma selleta saad ikkagi subtiitrid ja transkriptsiooni.
+   (Pro, Max, Team või Enterprise). Rakenduses on nupp „Paigalda ja logi sisse…“: see paigaldab
+   Claude Code'i ja avab brauseris sisselogimise, terminali pole vaja. Ilma selleta saad ikkagi subtiitrid ja transkriptsiooni.
 
 Nõuded: Apple Silicon (M1 või uuem) Mac, macOS 13 või uuem, vähemalt 8 GB mälu.

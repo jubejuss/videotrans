@@ -99,32 +99,41 @@ def claude_status() -> tuple[str, str]:
     return "unknown", "Claude Code leitud (sisselogimist ei saanud kontrollida – vana versioon?)"
 
 
-def claude_install_command() -> str:
+LOGIN_KINDS = [  # (võti, nimi, lisalipp `claude auth login` jaoks)
+    ("claudeai", "Claude'i tellimus (Pro, Max)", []),
+    ("sso", "Claude Team või Enterprise (ettevõtte SSO)", ["--sso"]),
+    ("console", "Anthropic Console (API arveldus)", ["--console"]),
+]
+
+
+def claude_install_command() -> list[str]:
+    """Claude Code'i ametlik paigaldaja (kasutaja kausta, administraatori õigusi pole vaja)."""
     if osutil.IS_WIN:
-        return ("irm https://claude.ai/install.ps1 | iex; "
-                "& \"$env:USERPROFILE\\.local\\bin\\claude.exe\" auth login")
-    return "curl -fsSL https://claude.ai/install.sh | bash && ~/.local/bin/claude auth login"
+        return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                "irm https://claude.ai/install.ps1 | iex"]
+    return ["/bin/bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"]
 
 
-def claude_login_command() -> str:
-    exe = osutil.which("claude") or "claude"
-    return f"& \"{exe}\" auth login" if osutil.IS_WIN else f"'{exe}' auth login"
+def claude_login_command(kind: str = "claudeai") -> list[str]:
+    """`claude auth login` töötab ka ilma terminalita: avab brauseri, prindib lingi ja ootab (või koodi stdin-ist)."""
+    flags = next((f for k, _, f in LOGIN_KINDS if k == kind), [])
+    return [osutil.which("claude") or "claude", "auth", "login", *flags]
 
 
-def open_terminal(command: str) -> None:
-    """Ava terminaliaken, mis käivitab käsu (kasutaja näeb, mis toimub, ja saab brauseris sisse logida)."""
-    if osutil.IS_MAC:
-        esc = command.replace("\\", "\\\\").replace('"', '\\"')
-        subprocess.run(["osascript", "-e", f'tell application "Terminal" to do script "{esc}"',
-                        "-e", 'tell application "Terminal" to activate'], capture_output=True, timeout=20)
-    elif osutil.IS_WIN:
-        subprocess.Popen(["powershell", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", command],
-                         creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10))
-    else:
-        for term in ("x-terminal-emulator", "gnome-terminal", "konsole", "xterm"):
-            if shutil.which(term):
-                subprocess.Popen([term, "-e", "bash", "-c", command + "; exec bash"])
-                return
+def claude_logout_command() -> list[str]:
+    return [osutil.which("claude") or "claude", "auth", "logout"]
+
+
+def git_missing_on_windows() -> bool:
+    """Claude Code vajab Windowsis Git for Windowsit (Git Bash)."""
+    if not osutil.IS_WIN or shutil.which("git"):
+        return False
+    pf = [os.environ.get("ProgramFiles", r"C:\Program Files"), os.environ.get("LOCALAPPDATA", "")]
+    return not any((Path(d) / sub / "bin" / "bash.exe").exists() for d in pf if d
+                   for sub in ("Git", "Programs/Git"))
+
+
+GIT_DOWNLOAD = "https://git-scm.com/download/win"
 
 
 # --- Windows: NVIDIA ------------------------------------------------------------------------------

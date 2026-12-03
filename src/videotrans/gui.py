@@ -6,6 +6,7 @@ Töö ise käib käsureatööriistaga eraldi protsessis (`videotrans --progress 
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -13,9 +14,9 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QSettings, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QFont
+from PySide6.QtGui import QDesktopServices, QFont, QTextCursor
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
-                               QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLabel, QListWidget,
+                               QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
                                QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
@@ -217,6 +218,235 @@ class SetupDialog(QDialog):
         self.reject()
 
 
+# --- Claude Code: paigaldus ja sisselogimine rakenduse sees ------------------------------------
+
+class Proc(QThread):
+    """Alamprotsess, väljund tükkidena (sisselogimise küsimus „Paste code here >“ ei lõpe reavahetusega)."""
+    output = Signal(str)
+    finished_with = Signal(int)
+
+    def __init__(self, cmd: list[str], parent=None):
+        super().__init__(parent)
+        self.cmd = cmd
+        self.proc: subprocess.Popen | None = None
+
+    def run(self):
+        try:
+            self.proc = osutil.popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, env=dict(os.environ, NO_COLOR="1"))
+        except OSError as e:
+            self.output.emit(f"Ei saanud käivitada: {e}\n")
+            self.finished_with.emit(1)
+            return
+        fd = self.proc.stdout.fileno()
+        while True:
+            chunk = os.read(fd, 4096)
+            if not chunk:
+                break
+            self.output.emit(chunk.decode("utf-8", errors="replace"))
+        self.finished_with.emit(self.proc.wait())
+
+    def send(self, text: str):
+        if self.proc and self.proc.poll() is None:
+            try:
+                self.proc.stdin.write((text + "\n").encode())
+                self.proc.stdin.flush()
+            except OSError:
+                pass
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_URL = re.compile(r"https://\S+")
+
+
+class ClaudeDialog(QDialog):
+    """Paigalda Claude Code ja logi sisse ilma terminalita (`claude auth login` avab brauseri)."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Claude – kokkuvõtte ja video-analüüsi jaoks")
+        self.setMinimumWidth(600)
+        self.proc: Proc | None = None
+        lay = QVBoxLayout(self)
+        intro = QLabel("Kokkuvõtte, peatükkide ja video-analüüsi koostab Claude. Selleks on vaja Claude Code'i "
+                       "ja tasulist Claude'i kontot (Pro, Max, Team või Enterprise) või Anthropic Console'i "
+                       "API-kontot. Kõnetuvastus töötab ka ilma selleta.")
+        intro.setWordWrap(True)
+        lay.addWidget(intro)
+        self.status = QLabel("Kontrollin…")
+        self.status.setWordWrap(True)
+        f = self.status.font()
+        f.setBold(True)
+        self.status.setFont(f)
+        lay.addWidget(self.status)
+
+        self.install_box = QGroupBox("1. Paigalda Claude Code")
+        il = QHBoxLayout(self.install_box)
+        inst_text = QLabel("Laadib alla ja paigaldab sinu kasutajakausta (administraatori õigusi pole vaja).")
+        inst_text.setWordWrap(True)
+        il.addWidget(inst_text, 1)
+        self.install_btn = QPushButton("Paigalda")
+        self.install_btn.clicked.connect(self.install)
+        il.addWidget(self.install_btn)
+        lay.addWidget(self.install_box)
+
+        self.login_box = QGroupBox("2. Logi sisse")
+        ll = QVBoxLayout(self.login_box)
+        krow = QHBoxLayout()
+        krow.addWidget(QLabel("Konto:"))
+        self.kind = QComboBox()
+        for key, name, _ in runtime.LOGIN_KINDS:
+            self.kind.addItem(name, key)
+        krow.addWidget(self.kind, 1)
+        self.login_btn = QPushButton("Logi sisse")
+        self.login_btn.clicked.connect(self.login)
+        krow.addWidget(self.login_btn)
+        ll.addLayout(krow)
+        self.link = QLabel("")
+        self.link.setWordWrap(True)
+        self.link.setOpenExternalLinks(True)
+        self.link.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        ll.addWidget(self.link)
+        crow = QHBoxLayout()
+        self.code = QLineEdit()
+        self.code.setPlaceholderText("Kui brauser näitab koodi, kleebi see siia")
+        self.code.setAccessibleName("Sisselogimise kood")
+        self.code_btn = QPushButton("Saada kood")
+        self.code_btn.clicked.connect(self.send_code)
+        self.code.returnPressed.connect(self.send_code)
+        crow.addWidget(self.code, 1)
+        crow.addWidget(self.code_btn)
+        self.code_row = QWidget()
+        self.code_row.setLayout(crow)
+        self.code_row.setVisible(False)
+        ll.addWidget(self.code_row)
+        lay.addWidget(self.login_box)
+
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setMaximumHeight(140)
+        self.log.setVisible(False)
+        lay.addWidget(self.log)
+
+        bottom = QHBoxLayout()
+        self.logout_btn = QPushButton("Logi välja")
+        self.logout_btn.clicked.connect(self.logout)
+        bottom.addWidget(self.logout_btn)
+        bottom.addStretch()
+        self.close_btn = QPushButton("Sulge")
+        self.close_btn.clicked.connect(self.close_dialog)
+        bottom.addWidget(self.close_btn)
+        lay.addLayout(bottom)
+        self.state = "unknown"
+        self.refresh()
+
+    def refresh(self):
+        self.status.setText("Kontrollin…")
+        for w in (self.install_btn, self.login_btn, self.logout_btn):
+            w.setEnabled(False)
+        self._check = Call(runtime.claude_status, self)
+        self._check.done.connect(self.on_status)
+        self._check.start()
+
+    def on_status(self, res):
+        if isinstance(res, Exception):
+            res = ("unknown", f"Kontroll ebaõnnestus: {res}")
+        self.state, text = res
+        mark = {"ok": "✓ ", "missing": "✗ ", "logged_out": "✗ "}.get(self.state, "")
+        self.status.setText(mark + text)
+        busy = self.proc is not None
+        installed = self.state != "missing"
+        self.install_box.setEnabled(not installed and not busy)
+        self.install_btn.setEnabled(not installed and not busy)
+        self.install_btn.setText("Paigaldatud" if installed else "Paigalda")
+        self.login_box.setEnabled(installed)
+        self.login_btn.setEnabled(installed and not busy)
+        self.login_btn.setText("Logi uuesti sisse" if self.state == "ok" else "Logi sisse")
+        self.logout_btn.setEnabled(self.state == "ok" and not busy)
+        if self.state == "ok":
+            self.link.setText("Valmis. Võid akna sulgeda.")
+            self.code_row.setVisible(False)
+
+    def _run(self, cmd: list[str], done):
+        self.log.clear()
+        self.log.setVisible(True)
+        self.proc = Proc(cmd, self)
+        self.proc.output.connect(self.on_output)
+        self.proc.finished_with.connect(done)
+        for w in (self.install_btn, self.login_btn, self.logout_btn):
+            w.setEnabled(False)
+        self.proc.start()
+
+    def on_output(self, text: str):
+        text = _ANSI.sub("", text).replace("\r", "")
+        self.log.moveCursor(QTextCursor.End)
+        self.log.insertPlainText(text)
+        self.log.ensureCursorVisible()
+        m = _URL.search(text)
+        if m and "claude" in m.group(0):
+            url = m.group(0)
+            self.link.setText(f"Brauseris avanes Claude'i sisselogimine. Kui see ei avanenud, "
+                              f"<a href=\"{url}\">ava sisselogimise leht siit</a>.")
+        if "code" in text.lower() and ">" in text:
+            self.code_row.setVisible(True)
+
+    def install(self):
+        if runtime.git_missing_on_windows():
+            r = QMessageBox.question(
+                self, "Git for Windows puudub",
+                "Claude Code vajab Windowsis Git for Windowsit. Avan allalaadimise lehe: paigalda see "
+                "vaikeseadetega ja vajuta siis uuesti „Paigalda“.\n\nAvan lehe?",
+                QMessageBox.Yes | QMessageBox.Cancel)
+            if r == QMessageBox.Yes:
+                QDesktopServices.openUrl(QUrl(runtime.GIT_DOWNLOAD))
+            return
+        self.status.setText("Paigaldan Claude Code'i… (võtab mõne minuti)")
+        self._run(runtime.claude_install_command(), self.on_installed)
+
+    def on_installed(self, code: int):
+        self.proc = None
+        runtime.prepare_env()  # uus ~/.local/bin PATH-i
+        if code != 0:
+            QMessageBox.warning(self, "Paigaldus ebaõnnestus",
+                                "Claude Code'i paigaldus ebaõnnestus. Üksikasjad on aknas all.\n"
+                                f"Käsitsi paigaldamise juhend: {runtime.CLAUDE_DOCS}")
+        self.refresh()
+
+    def login(self):
+        self.link.setText("Avan brauseris Claude'i sisselogimise… Logi seal sisse ja kinnita.")
+        self.code.clear()
+        self._run(runtime.claude_login_command(self.kind.currentData()), self.on_logged_in)
+
+    def send_code(self):
+        if self.proc and self.code.text().strip():
+            self.proc.send(self.code.text().strip())
+            self.code.clear()
+
+    def on_logged_in(self, code: int):
+        self.proc = None
+        self.code_row.setVisible(False)
+        if code != 0:
+            self.link.setText("Sisselogimine ei õnnestunud või katkestati. Proovi uuesti.")
+        self.refresh()
+
+    def logout(self):
+        self._run(runtime.claude_logout_command(), lambda code: (setattr(self, "proc", None), self.refresh()))
+
+    def close_dialog(self):
+        if self.proc:
+            self.proc.stop()
+            self.proc.wait(3000)
+            self.proc = None
+        self.accept()
+
+    def reject(self):
+        self.close_dialog()
+
+
 # --- pealehe osad ---------------------------------------------------------------------------------
 
 class DropZone(QFrame):
@@ -351,7 +581,7 @@ class MainWindow(QMainWindow):
         crow = QHBoxLayout()
         self.claude_label = QLabel(self.claude[1])
         self.claude_label.setWordWrap(True)
-        self.claude_btn = QPushButton("Kontrolli uuesti")
+        self.claude_btn = QPushButton("Seaded…")
         self.claude_btn.clicked.connect(self.claude_action)
         crow.addWidget(self.claude_label, 1)
         crow.addWidget(self.claude_btn)
@@ -498,34 +728,15 @@ class MainWindow(QMainWindow):
         hint = {
             "missing": "Ilma selleta saad subtiitrid ja transkriptsiooni, aga mitte kokkuvõtet. "
                        "Vaja on tasulist Claude'i plaani (Pro, Max, Team või Enterprise).",
-            "logged_out": "Logi sisse oma Claude'i kontoga (avaneb terminal ja brauser).",
+            "logged_out": "Logi sisse oma Claude'i kontoga (avaneb brauser).",
         }.get(state, "")
         self.claude_label.setText(text + (f"\n{hint}" if hint else ""))
-        self.claude_btn.setText({"missing": "Paigalda…", "logged_out": "Logi sisse…"}.get(state, "Kontrolli uuesti"))
+        self.claude_btn.setText({"missing": "Paigalda ja logi sisse…", "logged_out": "Logi sisse…"}.get(state, "Seaded…"))
         self.claude_btn.setEnabled(True)
 
     def claude_action(self):
-        state = self.claude[0]
-        if state == "missing":
-            r = QMessageBox.question(
-                self, "Claude Code'i paigaldamine",
-                "Avan terminaliakna, mis paigaldab Claude Code'i ja avab seejärel brauseris sisselogimise.\n\n"
-                + ("Windowsis on enne vaja Git for Windowsit (https://git-scm.com/download/win).\n\n"
-                   if osutil.IS_WIN else "")
-                + "Kui sisselogimine on tehtud, sulge terminal ja vajuta siin „Kontrolli uuesti“.\n\nJätkan?",
-                QMessageBox.Yes | QMessageBox.Help | QMessageBox.Cancel)
-            if r == QMessageBox.Help:
-                QDesktopServices.openUrl(QUrl(runtime.CLAUDE_DOCS))
-            elif r == QMessageBox.Yes:
-                runtime.open_terminal(runtime.claude_install_command())
-                self.claude = ("pending", "")
-                self.claude_btn.setText("Kontrolli uuesti")
-        elif state == "logged_out":
-            runtime.open_terminal(runtime.claude_login_command())
-            self.claude = ("pending", "")
-            self.claude_btn.setText("Kontrolli uuesti")
-        else:
-            self.check_claude()
+        ClaudeDialog(self).exec()
+        self.check_claude()
 
     def refresh_models(self):
         cfg = load()
@@ -572,14 +783,22 @@ class MainWindow(QMainWindow):
         want_claude = self.summary.isChecked() or self.vision.isChecked()
         use_claude = want_claude
         if want_claude and self.claude[0] in ("missing", "logged_out"):
-            r = QMessageBox.question(
-                self, "Claude Code pole valmis",
-                "Kokkuvõtte ja video-analüüsi jaoks on vaja Claude Code'i (paigaldatud ja sisse logitud).\n\n"
-                "Kas teen praegu ainult subtiitrid ja transkriptsiooni?",
-                QMessageBox.Yes | QMessageBox.Cancel)
-            if r != QMessageBox.Yes:
+            box = QMessageBox(QMessageBox.Question, "Claude pole valmis",
+                              "Kokkuvõtte ja video-analüüsi jaoks on vaja Claude'i (paigaldatud ja sisse logitud).",
+                              QMessageBox.Cancel, self)
+            setup = box.addButton("Seadista Claude…", QMessageBox.AcceptRole)
+            without = box.addButton("Jätka ilma (ainult subtiitrid ja tekst)", QMessageBox.DestructiveRole)
+            box.exec()
+            if box.clickedButton() is setup:
+                ClaudeDialog(self).exec()
+                self.claude = runtime.claude_status()
+                self.on_claude(self.claude)
+                if self.claude[0] in ("missing", "logged_out"):
+                    return
+            elif box.clickedButton() is without:
+                use_claude = False
+            else:
                 return
-            use_claude = False
 
         args = ["--progress", "-l", lang]
         if not (use_claude and self.summary.isChecked()):

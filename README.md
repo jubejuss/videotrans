@@ -24,7 +24,12 @@ Failid on GitHubi lehel **Releases** (või Actions → build → viimane käivit
 
    Seda on vaja teha ainult üks kord.
 3. **Mudelid.** Esimesel käivitusel pakub rakendus mudelid alla laadida (~2,2 GB; eesti keel, vaikuse tuvastus ning muud keeled ja automaatne keeletuvastus). Allalaadimist näeb edenemisribal; katkenud allalaadimine jätkub sealt, kus pooleli jäi. NVIDIA videokaardiga Windowsis pakutakse lisaks CUDA kiirendust.
-4. **Claude Code** (valikuline, kokkuvõtte ja video-analüüsi jaoks). Rakendus näitab real **Claude**, kas see on paigaldatud ja sisse logitud. Nupp **Paigalda…** / **Logi sisse…** avab terminaliakna, mis teeb paigalduse ja avab brauseris sisselogimise; pärast vajuta **Kontrolli uuesti**. Ilma Claude Code'ita teeb rakendus ikkagi subtiitrid ja transkriptsiooni.
+4. **Claude** (valikuline, kokkuvõtte ja video-analüüsi jaoks). Rakendus näitab real **Claude**, kas Claude Code on paigaldatud ja sisse logitud. Nupp **Paigalda ja logi sisse…** avab akna, kus
+   - **Paigalda** laadib Claude Code'i alla ja paigaldab selle sinu kasutajakausta (terminali pole vaja; Windowsis on enne vaja [Git for Windowsit](https://git-scm.com/download/win), rakendus juhatab sinna);
+   - **Logi sisse** avab brauseris Claude'i sisselogimise. Vali konto tüüp: Claude'i tellimus (Pro, Max), Team/Enterprise (ettevõtte SSO) või Anthropic Console (API arveldus). Kui brauser näitab pärast sisselogimist koodi, kleebi see aknas olevasse välja;
+   - **Logi välja** on jagatud arvuti jaoks.
+
+   Ilma Claudeta teeb rakendus ikkagi subtiitrid ja transkriptsiooni.
 5. **Kasuta.** Lohista video aknasse (või macOS-is Docki ikoonile, Windowsis töölaua ikoonile või paremklõps → **Saada → Videotrans**), vali keel ja valikud ning vajuta **Alusta**. Edenemine on näha ribal; valmis failid ilmuvad loetellu (topeltklõps avab) ja **Ava kaust** näitab neid Finderis / Exploreris.
 
 Valikud aknas:

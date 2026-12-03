@@ -385,3 +385,18 @@ def test_model_download_resumes(tmp_path, monkeypatch):
     models.download("https://example.invalid/m.bin", dest, progress=lambda g, t: seen.append((g, t)), chunk=1000)
     assert dest.read_bytes() == data
     assert seen[-1] == (len(data), len(data))
+
+
+def test_claude_status(tmp_path, monkeypatch):
+    from videotrans import runtime
+    fake = tmp_path / "claude"
+    fake.write_text('#!/usr/bin/env python3\nimport sys, json, os\n'
+                    'print(json.dumps({"loggedIn": os.path.exists(sys.argv[0] + ".ok"), "subscriptionType": "pro"}))\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert runtime.claude_status()[0] == "logged_out"
+    (tmp_path / "claude.ok").write_text("")
+    assert runtime.claude_status() == ("ok", "Claude Code valmis (pro)")
+    assert runtime.claude_login_command("console")[1:] == ["auth", "login", "--console"]
+    monkeypatch.setenv("PATH", str(tmp_path / "none"))
+    assert runtime.claude_status()[0] == "missing"
