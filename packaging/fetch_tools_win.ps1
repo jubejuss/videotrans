@@ -10,9 +10,9 @@ $Work = Join-Path $PSScriptRoot 'build-tools'
 New-Item -ItemType Directory -Force $Bin, $Work | Out-Null
 
 if (-not (Test-Path (Join-Path $Bin 'whisper-cli.exe'))) {
-    Write-Host "→ whisper.cpp $($v.WHISPER_CPP_TAG)"
+    Write-Host "→ whisper.cpp $($v.WHISPER_WIN_RELEASE)"
     $zip = Join-Path $Work 'whisper-bin-x64.zip'
-    Invoke-WebRequest "https://github.com/ggml-org/whisper.cpp/releases/download/$($v.WHISPER_CPP_TAG)/whisper-bin-x64.zip" -OutFile $zip
+    Invoke-WebRequest "https://github.com/ggml-org/whisper.cpp/releases/download/$($v.WHISPER_WIN_RELEASE)/whisper-bin-x64.zip" -OutFile $zip
     $tmp = Join-Path $Work 'whisper'
     if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
     Expand-Archive $zip $tmp

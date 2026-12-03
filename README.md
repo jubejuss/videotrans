@@ -558,7 +558,7 @@ git tag v0.2.0 && git push origin v0.2.0
 ```
 
 Mis sisse läheb:
-- **macOS** (`macos-14`, Apple Silicon): whisper.cpp ehitatakse lähtekoodist staatiliselt (Metal sees), ffmpeg/ffprobe on staatilised binaarid ([eugeneware/ffmpeg-static](https://github.com/eugeneware/ffmpeg-static)). Tulemus on `Videotrans.app` ad-hoc allkirjaga DMG-s.
+- **macOS** (`macos-latest`, Apple Silicon): whisper.cpp ehitatakse lähtekoodist staatiliselt (Metal sees), ffmpeg/ffprobe on staatilised binaarid ([eugeneware/ffmpeg-static](https://github.com/eugeneware/ffmpeg-static)). Tulemus on `Videotrans.app` ad-hoc allkirjaga DMG-s.
 - **Windows** (`windows-latest`): whisper.cpp ametlik CPU-väljalase ja staatiline ffmpeg; Inno Setup teeb kasutajapõhise paigaldaja (`%LOCALAPPDATA%\Programs\Videotrans`). NVIDIA kiirenduse (CUDA) laadib rakendus vajadusel ise juurde.
 - Versioonid on failis `packaging/versions.env`. Mudeleid paigaldajas pole: need laaditakse esimesel käivitusel.
 - Mõlemas töös käivitub kiirtest (`packaging/smoke_test.sh`): pakendatud käsureatööriist transkribeerib väikese mudeliga näidisfaili.

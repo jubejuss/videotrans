@@ -83,17 +83,26 @@ if (Test-Path (Join-Path $Whisper 'whisper-cli.exe')) {
 } else {
     $gpu = (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object Name -match 'NVIDIA')
     $asset = 'whisper-bin-x64.zip'
+    $assetUrl = $null
     if ($gpu -and -not $Cpu) {
         try {
-            $rel = Invoke-RestMethod 'https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest' -Headers @{ 'User-Agent' = 'videotrans-install' }
-            $cuda = $rel.assets | Where-Object name -match '^whisper-cublas-12[\d.]*-bin-x64\.zip$' | Select-Object -First 1
-            if ($cuda) { $asset = $cuda.name; Write-Host "  NVIDIA ($($gpu[0].Name)) → CUDA-versioon" }
+            $rels = Invoke-RestMethod 'https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=20' -Headers @{ 'User-Agent' = 'videotrans-install' }
+            $cuda = $rels.assets | Where-Object name -match '^whisper-(cublas-12[\d.]*-bin|bin-win-cuda-12[\d.]*)-x64\.zip$' | Select-Object -First 1
+            if ($cuda) { $asset = $cuda.name; $assetUrl = $cuda.browser_download_url; Write-Host "  NVIDIA ($($gpu[0].Name)) → CUDA-versioon" }
         } catch { Write-Warning "GitHubi API ei vastanud ($_) – võtan CPU-versiooni" }
+    }
+    if (-not $assetUrl) {
+        # vX.Y.Z siltidel pole binaare; need on bNNNN väljalasetes
+        try {
+            $rels = Invoke-RestMethod 'https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=20' -Headers @{ 'User-Agent' = 'videotrans-install' }
+            $assetUrl = ($rels.assets | Where-Object name -eq 'whisper-bin-x64.zip' | Select-Object -First 1).browser_download_url
+        } catch { }
+        if (-not $assetUrl) { $assetUrl = 'https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip' }
     }
     $zip = Join-Path $env:TEMP $asset
     $tmp = Join-Path $env:TEMP 'videotrans-whisper'
     if (Test-Path $zip) { Remove-Item -Force $zip }
-    Download "https://github.com/ggml-org/whisper.cpp/releases/latest/download/$asset" $zip
+    Download $assetUrl $zip
     if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
     Expand-Archive $zip $tmp
     $cli = Get-ChildItem $tmp -Recurse -Filter 'whisper-cli.exe' | Select-Object -First 1

@@ -1,4 +1,4 @@
-# Paigaldajad: macOS (DMG, Apple Silicon) ja Windows (Inno Setup EXE).
+# Paigaldajad: macOS (DMG, Apple Silicon; macos-latest on arm64) ja Windows (Inno Setup EXE).
 # Käivitub sildi v* peale (ja lisab failid GitHubi väljalaskesse) või käsitsi (Actions → build → Run workflow).
 name: build
 
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -145,7 +145,9 @@ def cuda_installed() -> bool:
     return (cuda_whisper_dir() / "whisper-cli.exe").exists()
 
 
-_CUDA_ASSET = re.compile(r"^whisper-cublas-12[\d.]*-bin-x64\.zip$")
+# Nimekuju on muutunud (whisper-cublas-12.4.0-bin-x64.zip → whisper-bin-win-cuda-12.4.0-x64.zip) ja
+# binaarid on ainult osades väljalasetes (bNNNN), mitte vX.Y.Z siltidel – seega otsime viimastest.
+_CUDA_ASSET = re.compile(r"^whisper-(cublas-12[\d.]*-bin|bin-win-cuda-12[\d.]*)-x64\.zip$")
 
 
 def cuda_asset() -> tuple[str, int]:
@@ -153,14 +155,15 @@ def cuda_asset() -> tuple[str, int]:
     import urllib.request
 
     from .models import _ssl_context
-    req = urllib.request.Request("https://api.github.com/repos/ggml-org/whisper.cpp/releases/latest",
-                                headers={"User-Agent": "videotrans"})
+    req = urllib.request.Request("https://api.github.com/repos/ggml-org/whisper.cpp/releases?per_page=20",
+                                 headers={"User-Agent": "videotrans"})
     with urllib.request.urlopen(req, context=_ssl_context(), timeout=30) as r:
-        rel = json.load(r)
-    for a in rel.get("assets", []):
-        if _CUDA_ASSET.match(a.get("name", "")):
-            return a["browser_download_url"], int(a.get("size") or 0)
-    raise RuntimeError("whisper.cpp väljalaskes pole CUDA 12 versiooni")
+        releases = json.load(r)
+    for rel in releases:
+        for a in rel.get("assets", []):
+            if _CUDA_ASSET.match(a.get("name", "")):
+                return a["browser_download_url"], int(a.get("size") or 0)
+    raise RuntimeError("whisper.cpp väljalasetes pole CUDA 12 versiooni")
 
 
 def install_cuda_whisper(progress=None, cancelled=lambda: False) -> None:
