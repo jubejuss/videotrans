@@ -149,7 +149,8 @@ def to_text(words: list[Word]) -> str:
     return "\n\n".join(text for _s, _spk, text in paragraphs(words)) + "\n"
 
 
-def to_markdown(words: list[Word], title: str, meta: dict, summary: dict | None = None) -> str:
+def to_markdown(words: list[Word], title: str, meta: dict, summary: dict | None = None,
+                corrections: list[dict] | None = None) -> str:
     """Transkriptsioon lõikudena ajatemplitega; kokkuvõte ja peatükid (kui olemas) algusesse."""
     out = [f"# {title}", ""]
     info = " · ".join(f"{k}: {v}" for k, v in meta.items() if v)
@@ -158,9 +159,20 @@ def to_markdown(words: list[Word], title: str, meta: dict, summary: dict | None 
     if summary:
         out += ["## Kokkuvõte", "", summary["summary"], ""]
         if summary.get("chapters"):
-            out += ["## Peatükid", ""] + [f"- **{hms(sec)}** {t}" for sec, t in summary["chapters"]] + [""]
+            out += ["## Peatükid", ""]
+            for ch in summary["chapters"]:
+                out += [f"### {hms(ch[0])} {ch[1]}", ""]
+                if len(ch) > 2 and ch[2]:
+                    out += [ch[2], ""]
     out += ["## Transkriptsioon", "",
             "> Automaatne kõnetuvastus (whisper.cpp). Võib sisaldada tuvastusvigu; ajatemplid viitavad video algusele.", ""]
     for start, _spk, text in paragraphs(words):
         out += [f"**{hms(start)}** {text}", ""]
+    if corrections:
+        out += ["## Video põhjal parandatud", "",
+                "> Need sõnad parandati videokaadritel nähtava teksti järgi.", ""]
+        for c in corrections:
+            n = f" ({c['count']}×)" if c.get("count", 1) > 1 else ""
+            out += [f"- **{hms(c['t'])}** ~~{c['wrong']}~~ → {c['right']}{n}"]
+        out += [""]
     return "\n".join(out)

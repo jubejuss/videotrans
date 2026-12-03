@@ -1,10 +1,15 @@
-"""Seadistus: ~/.config/videotrans/config.toml (kõik väljad valikulised, vaikeväärtused allpool)."""
+"""Seadistus: ~/.config/videotrans/config.toml (kõik väljad valikulised, vaikeväärtused allpool).
+
+Windowsis sama tee kasutaja kodukaustas: %USERPROFILE%\\.config\\videotrans\\config.toml.
+"""
 from __future__ import annotations
 
 import os
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
+
+from .osutil import default_cache_dir
 
 CONFIG_PATH = Path(os.environ.get("VIDEOTRANS_CONFIG", "~/.config/videotrans/config.toml")).expanduser()
 
@@ -30,6 +35,20 @@ CONFIG_TEMPLATE = """# videotrans – seadistus. Kõik väljad on valikulised; k
 # enabled = true
 # command = ["claude", "-p", "--output-format", "text"]
 # timeout_s = 600
+
+[vision]
+# Video-analüüs: Claude vaatab videost võetud kaadreid ja parandab transkriptsioonis valesti kuuldud
+# nimed, terminid ja numbrid, mis on ekraanil (nt slaididel) kirjas. Kasutab sama `claude` käsku.
+# Sisse ka ühekordselt: videotrans --vision video.mp4
+# enabled = false
+# command = ["claude", "-p", "--output-format", "text", "--allowedTools", "Read"]
+# interval_s = 30.0         # vähemalt üks kaader iga N sekundi järel
+# scene_threshold = 0.3     # stseenivahetuse tundlikkus (väiksem = rohkem kaadreid)
+# max_frames = 40           # kaadrite ülempiir ühe video kohta
+# ui_moments = true         # lisakaadrid hetkedel, kui kõneleja osutab ekraanile („vajutad siia“)
+# max_ui_frames = 30        # osutamishetkede kaadrite ülempiir
+# width = 768               # kaadri laius pikslites
+# timeout_s = 900
 """
 
 
@@ -61,11 +80,27 @@ class SummaryConfig:
 
 
 @dataclass
+class VisionConfig:
+    enabled: bool = False
+    command: list[str] = field(default_factory=lambda: ["claude", "-p", "--output-format", "text",
+                                                        "--allowedTools", "Read"])
+    interval_s: float = 30.0
+    scene_threshold: float = 0.3
+    min_gap_s: float = 2.0
+    max_frames: int = 40
+    ui_moments: bool = True
+    max_ui_frames: int = 30
+    width: int = 768
+    timeout_s: int = 900
+
+
+@dataclass
 class Config:
     asr: AsrConfig = field(default_factory=AsrConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
     summary: SummaryConfig = field(default_factory=SummaryConfig)
-    cache_dir: Path = field(default_factory=lambda: Path("~/Library/Caches/videotrans").expanduser())
+    vision: VisionConfig = field(default_factory=VisionConfig)
+    cache_dir: Path = field(default_factory=default_cache_dir)
 
 
 def _fill(dc, data: dict):
@@ -84,6 +119,7 @@ def load(path: Path | None = None) -> Config:
         _fill(cfg.asr, data.get("asr", {}))
         _fill(cfg.output, data.get("output", {}))
         _fill(cfg.summary, data.get("summary", {}))
+        _fill(cfg.vision, data.get("vision", {}))
         if data.get("cache_dir"):
             cfg.cache_dir = Path(data["cache_dir"]).expanduser()
     return cfg

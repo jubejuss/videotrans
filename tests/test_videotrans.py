@@ -47,7 +47,7 @@ def env(tmp_path):
 
 def fake_summary(prompt):
     assert "TRANSKRIPTSIOON" in prompt
-    return '{"summary": "Video tervitab.", "chapters": [{"t": "0:00", "title": "Algus"}, {"t": "0:12", "title": "Proov"}, {"t": "0:30", "title": "Lõpp"}]}'
+    return '{"summary": "Video tervitab.", "chapters": [{"t": "0:00", "title": "Algus", "summary": "Tervitused."}, {"t": "0:12", "title": "Proov", "summary": "Proovitakse."}, {"t": "0:30", "title": "Lõpp"}]}'
 
 
 def test_end_to_end_estonian(env):
@@ -59,7 +59,7 @@ def test_end_to_end_estonian(env):
     srt = (video.parent / "Minu video (1).et.srt").read_text()
     assert srt.count("proov") == 1  # kordustsükkel eemaldatud
     md = (video.parent / "Minu video (1).md").read_text()
-    assert "## Kokkuvõte" in md and "**0:12** Proov" in md and "## Transkriptsioon" in md
+    assert "## Kokkuvõte" in md and "### 0:12 Proov\n\nProovitakse." in md and "## Transkriptsioon" in md
     assert (video.parent / "Minu video (1).peatukid.txt").read_text().startswith("Video tervitab.\n\n0:00 Algus")
     assert "Language: et" in (video.parent / "Minu video (1).et.vtt").read_text()
 
@@ -88,4 +88,223 @@ def test_summary_failure_is_not_fatal(env):
 
 def test_parse_response_rules():
     d = summary.parse_response('xx {"summary": "S", "chapters": [{"t": "0:05", "title": "A"}, {"t": "0:07", "title": "B"}, {"t": "1:00", "title": "C"}, {"t": "2:00", "title": "D"}]}', 600)
-    assert d["chapters"][0] == (0, "Algus") and (7, "B") not in d["chapters"]
+    assert d["chapters"][0] == (0, "Algus", "") and all(c[1] != "B" for c in d["chapters"])
+
+
+# --- video-analüüs ------------------------------------------------------------------------------
+
+from videotrans import vision  # noqa: E402
+
+
+def slides_video(path: Path, colors=("red", "blue", "green"), seg=4):
+    inputs, n = [], len(colors)
+    for c in colors:
+        inputs += ["-f", "lavfi", "-i", f"color=c={c}:s=160x90:d={seg}:r=10"]
+    inputs += ["-f", "lavfi", "-i", f"sine=d={seg * n}"]
+    filt = "".join(f"[{i}:v]" for i in range(n)) + f"concat=n={n}:v=1:a=0[v]"
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", *inputs, "-filter_complex", filt,
+                    "-map", "[v]", "-map", f"{n}:a", "-g", "10", "-shortest", str(path)], check=True)
+
+
+def test_extract_frames_scene_changes(env, tmp_path):
+    cfg, _ = env
+    video = tmp_path / "slaidid.mp4"
+    slides_video(video)
+    frames = vision.extract_frames(cfg.asr, cfg.vision, video, tmp_path / "fr")
+    times = [round(t) for t, _ in frames]
+    assert times == [0, 4, 8] and all(p.exists() for _, p in frames)
+
+
+def test_extract_frames_audio_only(env, tmp_path):
+    cfg, _ = env
+    audio = tmp_path / "heli.m4a"
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=2", str(audio)],
+                   check=True)
+    assert vision.extract_frames(cfg.asr, cfg.vision, audio, tmp_path / "fr") == []
+
+
+def test_thin_limits_frames():
+    fr = [(float(i), Path(f"{i}.jpg")) for i in range(0, 100, 1)]
+    out = vision._thin(fr, max_frames=10, min_gap=2.0)
+    assert len(out) == 10 and out[0][0] == 0
+
+
+def W(text, s):
+    return subtitles.Word(text, s, s + 0.5, "S1", 0)
+
+
+def test_apply_corrections_keeps_punctuation_and_case():
+    words = [W("Täna", 0), W("räägib", 1), W("tal", 2), W("tehh,", 3), W("ja", 4), W("tal", 200), W("tehh", 201)]
+    out, applied = vision.apply_corrections(words, [{"t": 2, "wrong": "tal tehh", "right": "TalTech", "scope": "here"}])
+    assert [w.text for w in out] == ["Täna", "räägib", "TalTech,", "ja", "tal", "tehh"]
+    assert out[2].start == 2 and out[2].end == 3.5 and applied[0]["count"] == 1
+    out, applied = vision.apply_corrections(words, [{"t": 2, "wrong": "tal tehh", "right": "TalTech", "scope": "all"}])
+    assert [w.text for w in out][-1] == "TalTech" and applied[0]["count"] == 2
+
+
+def test_apply_corrections_outside_window_ignored():
+    words = [W("kalberg", 500)]
+    out, applied = vision.apply_corrections(words, [{"t": 10, "wrong": "kalberg", "right": "Kalberg", "scope": "here"}])
+    assert out[0].text == "kalberg" and applied == []
+
+
+def test_vision_parse_response_filters():
+    d = vision.parse_response('x {"on_screen": [{"t": "0:04", "text": "Slaid: TalTech"}], "corrections": ['
+                              '{"t": "0:03", "wrong": "tal tehh", "right": "TalTech"},'
+                              '{"t": "0:05", "wrong": "sama", "right": "Sama"},'
+                              '{"t": "bad", "wrong": "a", "right": "b"}]}')
+    assert d["on_screen"] == [{"t": 4, "text": "Slaid: TalTech"}]
+    assert d["corrections"] == [{"t": 3, "wrong": "tal tehh", "right": "TalTech", "scope": "here"}]
+
+
+def test_end_to_end_with_vision(env, tmp_path):
+    cfg, _ = env
+    video = tmp_path / "loeng.mp4"
+    slides_video(video, seg=12)
+    seen = {}
+
+    def fake_vision(prompt, frames_dir):
+        seen["prompt"] = prompt
+        assert all((frames_dir / n).exists() for n in ("f_00001.jpg", "f_00002.jpg"))
+        return ('{"on_screen": [{"t": "0:12", "text": "Slaid pealkirjaga PROOVITÖÖ"}],'
+                ' "corrections": [{"t": "0:12", "wrong": "proov", "right": "proovitöö", "scope": "all"}]}')
+
+    def fake_sum(prompt):
+        seen["summary_prompt"] = prompt
+        return fake_summary(prompt)
+
+    out = cli.process(cfg, video, lang="et", summarize=fake_sum, use_vision=True, analyze=fake_vision,
+                      log=lambda m: None)
+    assert "KAADRID" in seen["prompt"] and "f_00001.jpg – 0:00" in seen["prompt"]
+    assert "EKRAANIL NÄHTU" in seen["summary_prompt"] and "PROOVITÖÖ" in seen["summary_prompt"]
+    srt = (tmp_path / "loeng.et.srt").read_text()
+    assert "proovitöö" in srt
+    md = (tmp_path / "loeng.md").read_text()
+    assert "video-analüüs: jah" in md and "~~proov~~ → proovitöö" in md
+    assert not (cfg.cache_dir / cli.job_id(video) / "frames").exists()
+    # teine käivitus: vahemälust, Claude'i ei kutsuta
+    cli.process(cfg, video, lang="et", summarize=fake_sum, use_vision=True,
+                analyze=lambda *a: (_ for _ in ()).throw(AssertionError("vahemälu")), log=lambda m: None)
+
+
+def test_vision_off_by_default_and_failure_not_fatal(env, tmp_path):
+    cfg, video = env
+    assert cfg.vision.enabled is False
+    called = []
+    cli.process(cfg, video, lang="et", do_summary=False, analyze=lambda *a: called.append(1), log=lambda m: None)
+    assert called == []
+
+    def boom(*_):
+        raise RuntimeError("claude puudub")
+    out = cli.process(cfg, video, lang="et", do_summary=False, use_vision=True, analyze=boom, log=lambda m: None)
+    assert any(p.suffix == ".srt" for p in out)
+
+
+# --- platvormi erisused (Windowsi loogika testitakse IS_WIN-i võltsides) ---------------------------
+
+from videotrans import osutil  # noqa: E402
+
+
+@pytest.fixture
+def fake_windows(monkeypatch, tmp_path):
+    monkeypatch.setattr(osutil, "IS_WIN", True)
+    monkeypatch.setattr(osutil, "IS_MAC", False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData" / "Local"))
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append((cmd, kw))
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(osutil.subprocess, "run", fake_run)
+    return tmp_path, calls
+
+
+def test_windows_dirs(fake_windows):
+    tmp, _ = fake_windows
+    assert osutil.default_cache_dir() == tmp / "AppData" / "Local" / "videotrans" / "cache"
+    assert Config().cache_dir == osutil.default_cache_dir()
+
+
+def test_windows_finds_bundled_whisper(fake_windows, monkeypatch):
+    tmp, _ = fake_windows
+    monkeypatch.setenv("PATH", str(tmp / "empty"))
+    wdir = osutil.data_dir() / "whisper"
+    wdir.mkdir(parents=True)
+    exe = wdir / "whisper-cli"
+    exe.write_text("")
+    exe.chmod(0o755)
+    assert osutil.which("whisper-cli") == str(exe)
+    assert osutil.resolve(["whisper-cli", "-m", "x"]) == [str(exe), "-m", "x"]
+    assert osutil.resolve(["puudub", "-x"]) == ["puudub", "-x"]
+
+
+def test_run_forces_utf8_and_no_window(fake_windows):
+    _, calls = fake_windows
+    osutil.run(["claude", "-p"], input="õäöü", capture_output=True, text=True)
+    _, kw = calls[-1]
+    assert kw["encoding"] == "utf-8" and kw["errors"] == "replace" and kw["creationflags"] == 0x08000000
+
+
+def test_windows_reveal_and_notify(fake_windows):
+    _, calls = fake_windows
+    osutil.reveal(Path(r"C:\Users\x\Minu video (1).md"))
+    assert calls[-1][0] == r'explorer /select,"C:\Users\x\Minu video (1).md"'
+    osutil.notify("videotrans", 'Valmis: "loeng".mp4')
+    cmd, kw = calls[-1]
+    assert cmd[0].endswith(("powershell", "powershell.exe")) and kw["env"]["VT_TEXT"] == 'Valmis: "loeng".mp4'
+    assert "loeng" not in cmd[-1]  # tekst ei lähe skripti sisse
+
+
+def test_cli_without_files(monkeypatch):
+    with pytest.raises(SystemExit):
+        cli.main([])
+    monkeypatch.setattr(osutil, "choose_files", lambda: [])
+    assert cli.main(["--choose"]) == 0
+
+
+def test_pause_on_error(monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr("builtins.input", lambda msg="": asked.append(msg) or "")
+    monkeypatch.setattr(cli, "load", lambda: Config())
+    assert cli.main(["--pause-on-error", str(tmp_path / "pole.mp4")]) == 1
+    assert asked
+def test_deictic_moments_and_annotation():
+    words = [W("Nüüd", 0), W("vajutad", 1), W("siia", 1.5), W("ja", 2), W("siit", 3), W("avaneb", 4),
+             W("sealjuures", 20), W("menüü.", 30), W("Click", 40), W("here.", 40.5)]
+    m = vision.deictic_moments(words, min_gap=6.0)
+    assert [t for t, _ in m] == [1, 40] and "vajutad siia" in m[0][1]
+    out = vision.annotate_ui(words, [{"t": 1, "quote": "vajutad siia", "target": "nupp „Salvesta“"}])
+    assert out[2].text == "siia _[→ nupp „Salvesta“]_" and words[2].text == "siia"
+
+
+def test_ui_moments_end_to_end(env, tmp_path):
+    cfg, _ = env
+    video = tmp_path / "demo.mp4"
+    slides_video(video, seg=12)
+    seen = {}
+
+    def fake_vision(prompt, frames_dir):
+        seen["prompt"] = prompt
+        assert list(frames_dir.glob("u_*.jpg")), "osutamishetke kaader puudub"
+        return ('{"on_screen": [], "corrections": [], '
+                '"ui": [{"t": "0:12", "quote": "proov proov", "target": "nupp „Käivita“"}]}')
+
+    def fake_sum(prompt):
+        seen["summary"] = prompt
+        return fake_summary(prompt)
+
+    # võlts-whisper ütleb „Tere tulemast …“; lisame osutava sõna
+    import videotrans.vision as v
+    old = v.DEICTIC_WORDS
+    v.DEICTIC_WORDS = old | {"tulemast"}
+    try:
+        cli.process(cfg, video, lang="et", summarize=fake_sum, use_vision=True, analyze=fake_vision,
+                    log=lambda m: None)
+    finally:
+        v.DEICTIC_WORDS = old
+    assert "OSUTAMISHETKED" in seen["prompt"] and "(osutamishetk)" in seen["prompt"]
+    assert "kõneleja osutab" in seen["summary"] and "Käivita" in seen["summary"]
+    md = (tmp_path / "demo.md").read_text()
+    assert "_[→ nupp „Käivita“]_" in md
+    assert "Käivita" not in (tmp_path / "demo.et.srt").read_text()  # subtiitritesse ei lähe

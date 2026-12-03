@@ -3,9 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
-
-from . import subtitles
+from . import osutil, subtitles
 from .config import SummaryConfig
 
 LANG_NAMES = {"et": "eesti", "en": "inglise", "ru": "vene", "fi": "soome", "de": "saksa", "sv": "rootsi",
@@ -17,13 +15,15 @@ Iga lõigu ees on ajatempel [m:ss] või [h:mm:ss]. Video: „{title}“. Transkr
 Tagasta AINULT JSON (ilma markdowni ja selgitusteta), kirjutatud {out_lang} keeles:
 {{
   "summary": "2–5 lauset: millest video räägib ja mis on peamised mõtted; loomulik, selge keel",
-  "chapters": [{{"t": "0:00", "title": "lühike peatüki nimi"}}, ...]
+  "chapters": [{{"t": "0:00", "title": "lühike peatüki nimi",
+                "summary": "1–3 lauset: mida selles osas räägitakse – põhimõtted, näited, järeldused"}}, ...]
 }}
 
 Reeglid:
 - Peatükke video pikkuse järgi (lühike video 3–5, pikk kuni 16); esimene ALATI "0:00", ajad kasvavas
   järjekorras ja võetud transkriptsiooni ajatemplitest, vahe vähemalt 30 sekundit.
 - Peatüki nimi kuni 50 märki, sisuline (mis teema).
+- Peatüki kokkuvõte on sisuline (mida öeldi), mitte „selles osas räägitakse X-ist“; kuni ~60 sõna.
 - Ära leiuta midagi, mida transkriptsioonis pole. Ära nimeta kõrvalisi isikuid, kelle nimi on ebaselge.
 
 TRANSKRIPTSIOON:
@@ -58,30 +58,42 @@ def parse_response(text: str, duration: float) -> dict:
     for ch in data.get("chapters", []):
         sec = to_seconds(str(ch.get("t", "")))
         title = str(ch.get("title", "")).strip()[:60]
+        text = str(ch.get("summary", "")).strip()
         if sec is None or not title or sec >= max(duration, 1):
             continue
         if chapters and sec - last < 10:
             continue
-        chapters.append((sec, title))
+        chapters.append((sec, title, text))
         last = sec
     if chapters and chapters[0][0] != 0:
-        chapters.insert(0, (0, "Algus"))
+        chapters.insert(0, (0, "Algus", ""))
     if len(chapters) < 3:  # YouTube näitab peatükke alates kolmest
         chapters = []
     return {"summary": summary, "chapters": chapters}
 
 
-def generate(cfg: SummaryConfig, words: list, title: str, lang: str, run=None, log=print) -> dict:
+VISUAL_NOTE = """
+EKRAANIL NÄHTU (videokaadrite põhjal; kasuta nimede, terminite ja teemade täpsustamiseks). Kui kõneleja
+osutab ekraanile („vajuta siia“, „siit avaneb see“), kirjuta kokkuvõtetesse konkreetselt, mida mõeldi
+(nt „Salvesta-nupp“, „menüü Fail → Ekspordi“):
+{notes}
+"""
+
+
+def generate(cfg: SummaryConfig, words: list, title: str, lang: str, run=None, log=print,
+             visual_notes: str = "") -> dict:
     prompt = PROMPT.format(title=title, lang=LANG_NAMES.get(lang, lang),
                            out_lang=LANG_NAMES.get(lang, "transkriptsiooni"), transcript=compact_transcript(words))
+    if visual_notes:
+        prompt += VISUAL_NOTE.format(notes=visual_notes)
     if run is not None:
         text = run(prompt)
     else:
         log("  kokkuvõte ja peatükid (" + " ".join(cfg.command[:2]) + ")…")
         try:
-            r = subprocess.run(cfg.command, input=prompt, capture_output=True, text=True, timeout=cfg.timeout_s)
+            r = osutil.run(cfg.command, input=prompt, capture_output=True, text=True, timeout=cfg.timeout_s)
         except FileNotFoundError as e:
-            raise RuntimeError(f"{cfg.command[0]} puudub (Claude Code)") from e
+            raise RuntimeError(f"{cfg.command[0]} puudub (Claude Code: {osutil.install_hint('claude')})") from e
         if r.returncode != 0:
             raise RuntimeError((r.stderr or r.stdout).strip()[-300:])
         text = r.stdout
@@ -92,5 +104,5 @@ def youtube_description(desc: dict) -> str:
     """Valmis tekst YouTube'i kirjeldusse kopeerimiseks."""
     parts = [desc["summary"]]
     if desc["chapters"]:
-        parts += [""] + [f"{subtitles.hms(s)} {t}" for s, t in desc["chapters"]]
+        parts += [""] + [f"{subtitles.hms(c[0])} {c[1]}" for c in desc["chapters"]]
     return "\n".join(parts) + "\n"

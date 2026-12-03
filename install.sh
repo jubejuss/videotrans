@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 MODELS=~/tools/whisper-models
 VENV=~/.local/share/videotrans/venv
-APP=~/Applications/Videotrans.app
+if [ -w /Applications ]; then APP=/Applications/Videotrans.app; else APP=~/Applications/Videotrans.app; fi
 
 need() { command -v "$1" >/dev/null || { echo "Puudub $1 → brew install $2"; exit 1; }; }
 need ffmpeg ffmpeg
@@ -30,7 +30,7 @@ if [[ "${1:-}" == "--multilang" ]]; then
 fi
 
 echo "→ Videotrans.app ($APP) – lohista sellele video (või pane Docki)"
-mkdir -p ~/Applications ~/Library/Logs
+mkdir -p "$(dirname "$APP")" ~/Library/Logs
 cat > /tmp/videotrans-droplet.applescript <<'APPLESCRIPT'
 on open theItems
 	set args to ""
@@ -51,4 +51,4 @@ osacompile -o "$APP" /tmp/videotrans-droplet.applescript
 echo
 "$VENV/bin/videotrans" doctor || true
 echo
-echo "Valmis. Kasutus: videotrans video.mp4   või lohista video ikoonile ~/Applications/Videotrans.app"
+echo "Valmis. Kasutus: videotrans video.mp4   või lohista video ikoonile $APP"

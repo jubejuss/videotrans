@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import osutil
 from .config import AsrConfig
 
 
@@ -57,12 +58,12 @@ def extract_audio(cfg: AsrConfig, video: Path, out_wav: Path) -> Path:
     cmd = [cfg.ffmpeg_bin, "-nostdin", "-y", "-loglevel", "error", "-i", str(video),
            "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(tmp)]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = osutil.run(cmd, capture_output=True, text=True)
     except FileNotFoundError as e:
-        raise AsrError("ffmpeg puudub (brew install ffmpeg)") from e
+        raise AsrError(f"ffmpeg puudub ({osutil.install_hint('ffmpeg')})") from e
     if r.returncode != 0:
         raise AsrError(f"ffmpeg ebaõnnestus: {r.stderr.strip()[-500:]}")
-    tmp.rename(out_wav)
+    tmp.replace(out_wav)
     return out_wav
 
 
@@ -78,7 +79,7 @@ def detect_language(cfg: AsrConfig, wav: Path, log=print) -> str:
         log("  (üldine Whisperi mudel puudub – eeldan eesti keelt; vt `videotrans doctor`)")
         return "et"
     cmd = [cfg.whisper_bin, "-m", str(model), "-f", str(wav), "-l", "auto", "-dl", "-t", str(cfg.threads)]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    r = osutil.run(cmd, capture_output=True, text=True, timeout=600)
     m = _LANG_RE.search((r.stderr or "") + (r.stdout or ""))
     return m.group(1).lower() if m else "et"
 
@@ -192,9 +193,9 @@ def transcribe(cfg: AsrConfig, wav: Path, lang: str, job_dir: Path, log=print) -
     log(f"  kõnetuvastus ({lang}, {model.name})…")
     with open(job_dir / "asr.log", "w", encoding="utf-8") as logf:
         try:
-            r = subprocess.run(cmd, stdout=logf, stderr=subprocess.STDOUT, timeout=cfg.timeout_hours * 3600)
+            r = osutil.run(cmd, stdout=logf, stderr=subprocess.STDOUT, timeout=cfg.timeout_hours * 3600)
         except FileNotFoundError as e:
-            raise AsrError(f"{cfg.whisper_bin} puudub (brew install whisper-cpp)") from e
+            raise AsrError(f"{cfg.whisper_bin} puudub ({osutil.install_hint('whisper')})") from e
     wj_path = base.with_suffix(".json")
     if r.returncode != 0 or not wj_path.exists():
         tail = (job_dir / "asr.log").read_text(encoding="utf-8", errors="replace")[-1200:]
