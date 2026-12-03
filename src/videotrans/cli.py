@@ -9,8 +9,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import asr, osutil, subtitles, summary, vision
-from .config import CONFIG_PATH, CONFIG_TEMPLATE, Config, load
+from . import asr, llm, osutil, subtitles, summary, vision
+from .config import CONFIG_PATH, CONFIG_TEMPLATE, Config, load, set_provider
 
 SCREEN_SCENE_THRESHOLD = 0.1  # ekraanisalvestus: slaidivahetus/akna muutus on väiksem kui kaameravideo lõige
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg"}
@@ -135,8 +135,11 @@ def cmd_doctor(cfg: Config) -> int:
           f"valikuline – muud keeled ja keele tuvastus: {multi}")
     check(f"VAD-mudel {cfg.asr.vad_model}", Path(cfg.asr.vad_model).expanduser().exists(),
           f"valikuline, kuid soovitatav: {inst} laadib alla")
-    check("kokkuvõte: " + cfg.summary.command[0], osutil.which(cfg.summary.command[0]),
-          f"valikuline – Claude Code ({osutil.install_hint('claude')}) või --no-summary")
+    cmd = llm.summary_command(cfg.summary.provider, cfg.summary.command)
+    tool = Path(cmd[0]).stem
+    product = "Codex, logi sisse: codex login" if llm.is_codex(cmd) else "Claude Code"
+    check(f"kokkuvõte ({llm.name(cfg.summary.provider)}): {cmd[0]}", osutil.which(cmd[0]),
+          f"valikuline – {product} ({osutil.install_hint(tool)}), --provider või --no-summary")
     print(f"• video-analüüs: vaikimisi {'sees' if cfg.vision.enabled else 'väljas'} "
           "(--vision / --no-vision; seadetes [vision] enabled)")
     print(f"seadistus: {CONFIG_PATH}{'' if CONFIG_PATH.exists() else ' (puudub, kasutan vaikeväärtusi)'}")
@@ -177,8 +180,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-o", "--out", type=Path, help="väljundkaust (vaikimisi video kõrval)")
     ap.add_argument("-f", "--formats", help="nt srt,vtt,md,txt")
     ap.add_argument("--no-summary", action="store_true", help="ära koosta kokkuvõtet ja peatükke")
+    ap.add_argument("--provider", choices=sorted(llm.NAMES),
+                    help="kokkuvõtte ja video-analüüsi keelemudel: claude (Claude Code) või chatgpt "
+                         "(OpenAI Codex CLI, ChatGPT konto); vaikimisi seadistuse järgi (claude)")
     ap.add_argument("--vision", action=argparse.BooleanOptionalAction, default=None,
-                    help="vaata ka videopilti: Claude parandab kaadritel nähtava teksti järgi valesti kuuldud "
+                    help="vaata ka videopilti: keelemudel parandab kaadritel nähtava teksti järgi valesti kuuldud "
                          "nimed, terminid ja numbrid (vaikimisi seadistuse järgi, algselt väljas)")
     ap.add_argument("--screen-recording", action="store_true",
                     help="video-analüüs ekraanisalvestusele/slaididele: vaatab kõiki kaadreid (mitte ainult "
@@ -201,6 +207,8 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("anna vähemalt üks fail või kaust")
 
     cfg = load()
+    if args.provider:
+        set_provider(cfg, args.provider)
     if args.screen_recording:
         cfg.vision.keyframes_only = False
         cfg.vision.scene_threshold = SCREEN_SCENE_THRESHOLD

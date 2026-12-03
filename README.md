@@ -26,12 +26,12 @@ Kõige lihtsam on kasutada valmis rakendust. Sinna on ffmpeg ja whisper.cpp juba
 
    Seda on vaja teha ainult üks kord.
 3. **Mudelid.** Esimesel käivitusel pakub rakendus mudelid alla laadida (~2,2 GB; eesti keel, vaikuse tuvastus ning muud keeled ja automaatne keeletuvastus). Allalaadimist näeb edenemisribal; katkenud allalaadimine jätkub sealt, kus pooleli jäi. NVIDIA videokaardiga Windowsis pakutakse lisaks CUDA kiirendust.
-4. **Claude** (valikuline, kokkuvõtte ja video-analüüsi jaoks). Rakendus näitab real **Claude**, kas Claude Code on paigaldatud ja sisse logitud. Nupp **Paigalda ja logi sisse…** avab akna, kus
-   - **Paigalda** laadib Claude Code'i alla ja paigaldab selle sinu kasutajakausta (terminali pole vaja; Windowsis on enne vaja [Git for Windowsit](https://git-scm.com/download/win), rakendus juhatab sinna);
-   - **Logi sisse** avab brauseris Claude'i sisselogimise. Vali konto tüüp: Claude'i tellimus (Pro, Max), Team/Enterprise (ettevõtte SSO) või Anthropic Console (API arveldus). Kui brauser näitab pärast sisselogimist koodi, kleebi see aknas olevasse välja;
+4. **Claude või ChatGPT** (valikuline, kokkuvõtte ja video-analüüsi jaoks). Vali valikute all **Keelemudel**: Claude (Claude Code) või ChatGPT (OpenAI Codex). Rakendus näitab real **Claude** / **ChatGPT**, kas valitud tööriist on paigaldatud ja sisse logitud. Nupp **Paigalda ja logi sisse…** avab akna, kus
+   - **Paigalda** laadib Claude Code'i või Codexi alla ja paigaldab selle sinu kasutajakausta (terminali pole vaja; Claude Code vajab Windowsis enne [Git for Windowsit](https://git-scm.com/download/win), rakendus juhatab sinna);
+   - **Logi sisse** avab brauseris sisselogimise. Claude'i puhul vali konto tüüp: Claude'i tellimus (Pro, Max), Team/Enterprise (ettevõtte SSO) või Anthropic Console (API arveldus). ChatGPT puhul logid sisse oma ChatGPT kontoga; kui brauseri tagasisuunamine ei tööta, vali „seadmekoodiga“. Kui brauser näitab pärast sisselogimist koodi, kleebi see aknas olevasse välja;
    - **Logi välja** on jagatud arvuti jaoks.
 
-   Ilma Claudeta teeb rakendus ikkagi subtiitrid ja transkriptsiooni.
+   Ilma keelemudelita teeb rakendus ikkagi subtiitrid ja transkriptsiooni.
 5. **Kasuta.** Lohista video aknasse (või macOS-is Docki ikoonile, Windowsis töölaua ikoonile või paremklõps → **Saada → Videotrans**), vali keel ja valikud ning vajuta **Alusta**. Edenemine on näha ribal; valmis failid ilmuvad loetellu (topeltklõps avab) ja **Ava kaust** näitab neid Finderis / Exploreris.
 
 Valikud aknas:
@@ -39,7 +39,8 @@ Valikud aknas:
 | Valik | Mida teeb | Käsureal |
 |---|---|---|
 | Keel | Automaatne (soovitatav) või kindel keel | `-l` |
-| Kokkuvõte ja peatükid | `claude -p` abil, vajab Claude Code'i | `--no-summary` välja |
+| Kokkuvõte ja peatükid | vajab Claude Code'i või Codexi (ChatGPT) | `--no-summary` välja |
+| Keelemudel | Claude (Claude Code) või ChatGPT (OpenAI Codex) kokkuvõtte ja video-analüüsi jaoks | `--provider claude` / `--provider chatgpt` |
 | Loe ka ekraanil olevat teksti | video-analüüs, vt [4C](#c-video-analüüs-valikuline) | `--vision` |
 | Video tüüp: ekraanisalvestus, slaidid, demo | video-analüüs vaatab kõiki kaadreid ja märkab väiksemaid muutusi (aeglasem) | `--screen-recording` |
 | Tulemused | video kõrvale või valitud kausta | `-o` |
@@ -62,8 +63,8 @@ Allpool on kirjas käsurea paigaldus ja kõik üksikasjad.
    - Silero VAD jätab vaikuse ja taustamüra vahele, nii et mudel mõtleb vähem teksti juurde.
 4. Puhastab tulemuse: eemaldab kordustsüklid (sama fraas vähemalt 3 korda järjest), mürasõnad ja kokku kuhjunud ajatemplid.
 5. Teeb subtiitrid. Ühes subtiitris on kuni 2 rida, rea kohta kuni 42 märki ja kestus kuni 7 sekundit. Tekst murtakse eelistatult lause või koma järelt.
-6. Koostab `claude -p` (Claude Code) abil kokkuvõtte ja peatükid YouTube'i vormingus. Iga peatüki juurde kirjutatakse 1–3 lauset selle sisust. Kui see ebaõnnestub, tehakse kõik muu ikkagi ära.
-7. **Valikuline video-analüüs** (vaikimisi väljas, vt [4C](#c-video-analüüs-valikuline)): Claude vaatab videost võetud kaadreid ja parandab transkriptsioonis valesti kuuldud nimed, terminid ja numbrid, mis on ekraanil kirjas. Parandused jõuavad subtiitritesse, teksti ja kokkuvõttesse.
+6. Koostab `claude -p` (Claude Code) või `codex exec` (ChatGPT) abil kokkuvõtte ja peatükid YouTube'i vormingus. Iga peatüki juurde kirjutatakse 1–3 lauset selle sisust. Kui see ebaõnnestub, tehakse kõik muu ikkagi ära.
+7. **Valikuline video-analüüs** (vaikimisi väljas, vt [4C](#c-video-analüüs-valikuline)): Claude või ChatGPT vaatab videost võetud kaadreid ja parandab transkriptsioonis valesti kuuldud nimed, terminid ja numbrid, mis on ekraanil kirjas. Parandused jõuavad subtiitritesse, teksti ja kokkuvõttesse.
 
 Kiirus: 1,5-tunnise salvestuse kõnetuvastus võtab M1 Macil umbes 5 minutit. Windowsis sõltub kiirus videokaardist: NVIDIA kaardiga (CUDA) on see sama suurusjärk, ainult protsessoriga mitu korda aeglasem.
 
@@ -96,6 +97,7 @@ Paigaldusskriptid panevad suurema osa ise paika. Täpsemalt on see kirjas iga s�
 | whisper.cpp (`whisper-cli`) | kõnetuvastus | `install.sh` paigaldab | `install.ps1` laadib alla |
 | Git | koodi allalaadimine ja uuendamine; Windowsis vajab seda ka Claude Code | **käsitsi**: Xcode'i käsureatööriistad (`xcode-select --install`) | `winget install -e --id Git.Git` |
 | Claude Code (`claude`) | **valikuline**: kokkuvõte, peatükid ja video-analüüs | vt [Claude Code](#claude-code-valikuline) | vt [Claude Code](#claude-code-valikuline) |
+| või Codex (`codex`, ChatGPT) | **valikuline**: sama, Claude'i asemel | vt [ChatGPT](#chatgpt-codex-valikuline) | vt [ChatGPT](#chatgpt-codex-valikuline) |
 
 ### Mudelid ja kettaruum
 
@@ -129,11 +131,33 @@ Vaja on:
 
 Iga fail kulutab kokkuvõtte jaoks ühe Claude'i päringu ja video-analüüsi korral veel ühe. Need lähevad sinu Claude'i plaani kasutuslimiidi või API-arve alla.
 
+### ChatGPT (Codex, valikuline)
+
+Claude'i asemel võib kokkuvõtte, peatükid ja video-analüüsi teha ChatGPT. Selleks kasutatakse [OpenAI Codex CLI](https://developers.openai.com/codex/cli)-d (`codex exec`), millesse logitakse sisse ChatGPT kontoga, nii et API võtit pole vaja.
+
+Vaja on:
+- ChatGPT kontot, mille plaan sisaldab Codexit (**Plus**, **Pro**, **Business**, **Edu** või **Enterprise**), või OpenAI API võtit.
+- Codexi paigaldust ja sisselogimist (rakenduses teeb seda nupp **Paigalda ja logi sisse…**):
+  ```bash
+  # macOS
+  curl -fsSL https://chatgpt.com/codex/install.sh | sh
+  codex login                      # avab brauseris ChatGPT sisselogimise
+  ```
+  ```powershell
+  # Windows (PowerShell)
+  irm https://chatgpt.com/codex/install.ps1 | iex
+  codex login
+  ```
+  API võtmega: `printenv OPENAI_API_KEY | codex login --with-api-key`. Kontrolli: `codex login status`.
+- Vali pakkuja: rakenduses **Keelemudel → ChatGPT**, käsureal `--provider chatgpt` või seadetes `provider = "chatgpt"`.
+
+Codex käivitatakse ainult lugemisõigusega liivakastis ja sinu `~/.codex/config.toml` seadeid (MCP-serverid, hookid, mudelivalik) ei kasutata. Päringud lähevad sinu ChatGPT plaani kasutuslimiidi või API-arve alla.
+
 ### Andmed ja privaatsus
 
 - **Kõnetuvastus toimub täielikult sinu arvutis.** Heli ega videot kuhugi ei saadeta.
-- **Kokkuvõtte** jaoks saadetakse Claude'ile transkriptsiooni tekst.
-- **Video-analüüsi** (`--vision`) korral saadetakse Claude'ile lisaks videost võetud vähendatud kaadrid (kuni 70 JPEG-pilti).
+- **Kokkuvõtte** jaoks saadetakse valitud keelemudelile (Claude või ChatGPT) transkriptsiooni tekst.
+- **Video-analüüsi** (`--vision`) korral saadetakse sellele lisaks videost võetud vähendatud kaadrid (kuni 70 JPEG-pilti).
 - Kui salvestus on konfidentsiaalne ja ei tohi organisatsioonist väljuda, kasuta `--no-summary` või lülita kokkuvõte seadetes välja (`[summary] enabled = false`). Siis ei lähe midagi internetti.
 
 ---
@@ -282,6 +306,7 @@ videotrans --vision loeng.mp4               # vaata ka videopilti (slaidid, nime
 | `-o`, `--out` | väljundkaust (vaikimisi video kõrval) |
 | `-f`, `--formats` | väljundvormingud komadega eraldatult: `srt,vtt,md,txt` |
 | `--no-summary` | ära koosta kokkuvõtet ega peatükke |
+| `--provider` | kokkuvõtte ja video-analüüsi keelemudel: `claude` (vaikimisi) või `chatgpt` |
 | `--vision` / `--no-vision` | video-analüüs sisse/välja selle käivituse jaoks (vaikimisi seadistuse järgi, algselt väljas) |
 | `--force` | kustuta selle faili vahetulemused ja tee kõik uuesti |
 | `--notify` | süsteemi teavitus lõpus (macOS, Windows) |
@@ -438,11 +463,14 @@ Kõik väljad ja vaikeväärtused on kommentaaridena kirjas ka failis, mille `vi
 | | `dir` | `""` | väljundkaust; tühi = video kõrvale |
 | | `max_line` | `42` | subtiitri rea pikkus märkides |
 | | `max_duration` | `7.0` | subtiitri suurim kestus sekundites |
+| (ülemine tase) | `provider` | `"claude"` | kokkuvõtte ja video-analüüsi keelemudel: `"claude"` või `"chatgpt"` |
 | `[summary]` | `enabled` | `true` | kokkuvõte ja peatükid |
-| | `command` | `["claude", "-p", "--output-format", "text"]` | käsk, millega kokkuvõte tehakse |
+| | `provider` | `""` | ainult kokkuvõtte pakkuja; tühi = ülemine `provider` |
+| | `command` | `[]` | oma käsk; tühi = pakkuja vaikekäsk (`claude -p …` või `codex exec …`) |
 | | `timeout_s` | `600` | ajapiir sekundites |
 | `[vision]` | `enabled` | `false` | video-analüüs vaikimisi sisse (ka lohistamisel) |
-| | `command` | `["claude", "-p", "--output-format", "text", "--allowedTools", "Read"]` | käsk video-analüüsiks |
+| | `provider` | `""` | ainult video-analüüsi pakkuja; tühi = ülemine `provider` |
+| | `command` | `[]` | oma käsk; tühi = pakkuja vaikekäsk (kaadrite kaust või pildid lisatakse ise) |
 | | `interval_s` | `30.0` | vähemalt üks kaader iga N sekundi järel |
 | | `scene_threshold` | `0.3` | stseenivahetuse tundlikkus; väiksem = rohkem kaadreid. **Ekraanisalvestustele `0.1`** |
 | | `min_gap_s` | `2.0` | kahe kaadri vähim vahe sekundites |
@@ -495,7 +523,8 @@ whisper.cpp uuendamine: macOS-is `brew upgrade whisper-cpp`; Windowsis kustuta k
 | `Whisperi mudel puudub` | `./install.sh` (eesti) või `./install.sh --multilang` (muud keeled) |
 | Ingliskeelne video tuli eesti keeles | üldine mudel puudub, nii et tööriist eeldas eesti keelt: `./install.sh --multilang` või `-l en` |
 | Vale keel tuvastati | anna keel ette: `-l et` |
-| Kokkuvõtet pole, failis `.md` ainult transkriptsioon | kontrolli, et `claude -p "tere"` vastab terminalis (paigaldatud, sisse logitud, plaan lubab Claude Code'i); muidu kasuta `--no-summary` |
+| Kokkuvõtet pole, failis `.md` ainult transkriptsioon | kontrolli, et `claude -p "tere"` (või ChatGPT puhul `codex login status`) vastab terminalis: paigaldatud, sisse logitud, plaan lubab; muidu kasuta `--no-summary` |
+| Vahetasin pakkujat, aga kokkuvõte jäi samaks | varasem kokkuvõte on vahemälus; tee uuesti `--force` abil |
 | Kordused või mõttetu tekst vaiksetes kohtades | kontrolli, et VAD-mudel on olemas (`videotrans doctor`); vajadusel vähenda `max_context` (nt 32) |
 | `faili ei saanud lugeda/pilvest alla laadida` | ava fail Finderis või vali **Download Now**; kontrolli võrku |
 | Lohistamisel ei juhtu midagi | vaata `~/Library/Logs/videotrans.log`; macOS võib küsida luba kausta lugemiseks |
@@ -535,12 +564,13 @@ src/videotrans/
   cli.py        käsurida ja töövoog (process)
   asr.py        heli eraldamine, keele tuvastus, whisper.cpp, järeltöötlus
   subtitles.py  segmenteerimine, SRT/VTT/MD/TXT
-  summary.py    kokkuvõte ja peatükid (claude -p)
-  vision.py     valikuline video-analüüs: kaadrid + parandused (claude -p)
+  llm.py        keelemudeli käsud: Claude Code (claude -p) või ChatGPT (codex exec)
+  summary.py    kokkuvõte ja peatükid
+  vision.py     valikuline video-analüüs: kaadrid + parandused
   config.py     ~/.config/videotrans/config.toml
   osutil.py     platvormi erisused: kaustad, programmide leidmine, teavitus, Finder/Explorer
   gui.py        graafiline rakendus (PySide6); töö käib `videotrans --progress` alamprotsessina
-  runtime.py    rakenduse keskkond: kaasapandud programmid, Claude Code'i kontroll, CUDA allalaadimine
+  runtime.py    rakenduse keskkond: kaasapandud programmid, Claude Code'i ja Codexi kontroll, CUDA allalaadimine
   models.py     mudelite allalaadimine (jätkub katkestusest)
 packaging/      paigaldajate ehitus (PyInstaller, DMG, Inno Setup); vt allpool
 tests/          testid võltsitud whisper-cli-ga

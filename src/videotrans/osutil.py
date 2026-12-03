@@ -88,8 +88,13 @@ def install_hint(tool: str) -> str:
                     "ehita whisper.cpp: https://github.com/ggml-org/whisper.cpp"),
         "claude": ("irm https://claude.ai/install.ps1 | iex", "curl -fsSL https://claude.ai/install.sh | bash",
                    "curl -fsSL https://claude.ai/install.sh | bash"),
+        "codex": ("irm https://chatgpt.com/codex/install.ps1 | iex",
+                  "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+                  "curl -fsSL https://chatgpt.com/codex/install.sh | sh"),
         "install": (r".\install.ps1", "./install.sh", "./install.sh"),
     }
+    if tool not in hints:
+        return f"{tool}: paigalda see või muuda seadetes käsku"
     win, mac, other = hints[tool]
     return win if IS_WIN else mac if IS_MAC else other
 

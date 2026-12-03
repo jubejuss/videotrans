@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDia
                                QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
                                QPushButton, QSizePolicy, QVBoxLayout, QWidget)
 
-from . import __version__, models, osutil, runtime
+from . import __version__, llm, models, osutil, runtime
 from .cli import VIDEO_EXT
 from .config import load
 
@@ -34,8 +34,8 @@ STAGES = {  # etapp → (algus %, lõpp %, tekst) ühe faili piires
     "audio": (0, 3, "Eraldan videost heli…"),
     "lang": (3, 8, "Tuvastan keelt…"),
     "asr": (8, 85, "Kõnetuvastus"),
-    "vision": (85, 92, "Vaatan videopilti (Claude)…"),
-    "summary": (92, 98, "Koostan kokkuvõtet ja peatükke (Claude)…"),
+    "vision": (85, 92, "Vaatan videopilti ({ai})…"),
+    "summary": (92, 98, "Koostan kokkuvõtet ja peatükke ({ai})…"),
     "write": (98, 100, "Salvestan faile…"),
 }
 
@@ -218,7 +218,7 @@ class SetupDialog(QDialog):
         self.reject()
 
 
-# --- Claude Code: paigaldus ja sisselogimine rakenduse sees ------------------------------------
+# --- Claude Code / ChatGPT (Codex): paigaldus ja sisselogimine rakenduse sees ----------------------
 
 class Proc(QThread):
     """Alamprotsess, väljund tükkidena (sisselogimise küsimus „Paste code here >“ ei lõpe reavahetusega)."""
@@ -263,18 +263,30 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _URL = re.compile(r"https://\S+")
 
 
-class ClaudeDialog(QDialog):
-    """Paigalda Claude Code ja logi sisse ilma terminalita (`claude auth login` avab brauseri)."""
+INTRO = {
+    "claude": "Kokkuvõtte, peatükkide ja video-analüüsi koostab Claude. Selleks on vaja Claude Code'i "
+              "ja tasulist Claude'i kontot (Pro, Max, Team või Enterprise) või Anthropic Console'i "
+              "API-kontot. Kõnetuvastus töötab ka ilma selleta.",
+    "chatgpt": "Kokkuvõtte, peatükkide ja video-analüüsi koostab ChatGPT. Selleks on vaja OpenAI Codex CLI-d "
+               "ja ChatGPT kontot (Plus, Pro, Business, Edu või Enterprise). Kõnetuvastus töötab ka ilma selleta.",
+}
+TOOL = {"claude": "Claude Code", "chatgpt": "Codex (ChatGPT)"}
 
-    def __init__(self, parent=None):
+
+class ProviderDialog(QDialog):
+    """Paigalda Claude Code või Codex ja logi sisse ilma terminalita (`claude auth login` / `codex login`
+    avab brauseri)."""
+
+    def __init__(self, parent=None, provider: str = "claude"):
         super().__init__(parent)
-        self.setWindowTitle("Claude – kokkuvõtte ja video-analüüsi jaoks")
+        self.provider = provider
+        self.ai = llm.name(provider)
+        self.tool = TOOL[provider]
+        self.setWindowTitle(f"{self.ai} – kokkuvõtte ja video-analüüsi jaoks")
         self.setMinimumWidth(600)
         self.proc: Proc | None = None
         lay = QVBoxLayout(self)
-        intro = QLabel("Kokkuvõtte, peatükkide ja video-analüüsi koostab Claude. Selleks on vaja Claude Code'i "
-                       "ja tasulist Claude'i kontot (Pro, Max, Team või Enterprise) või Anthropic Console'i "
-                       "API-kontot. Kõnetuvastus töötab ka ilma selleta.")
+        intro = QLabel(INTRO[provider])
         intro.setWordWrap(True)
         lay.addWidget(intro)
         self.status = QLabel("Kontrollin…")
@@ -284,7 +296,7 @@ class ClaudeDialog(QDialog):
         self.status.setFont(f)
         lay.addWidget(self.status)
 
-        self.install_box = QGroupBox("1. Paigalda Claude Code")
+        self.install_box = QGroupBox(f"1. Paigalda {self.tool}")
         il = QHBoxLayout(self.install_box)
         inst_text = QLabel("Laadib alla ja paigaldab sinu kasutajakausta (administraatori õigusi pole vaja).")
         inst_text.setWordWrap(True)
@@ -299,7 +311,7 @@ class ClaudeDialog(QDialog):
         krow = QHBoxLayout()
         krow.addWidget(QLabel("Konto:"))
         self.kind = QComboBox()
-        for key, name, _ in runtime.LOGIN_KINDS:
+        for key, name, _ in runtime.PROVIDER_LOGIN_KINDS[provider]:
             self.kind.addItem(name, key)
         krow.addWidget(self.kind, 1)
         self.login_btn = QPushButton("Logi sisse")
@@ -348,7 +360,7 @@ class ClaudeDialog(QDialog):
         self.status.setText("Kontrollin…")
         for w in (self.install_btn, self.login_btn, self.logout_btn):
             w.setEnabled(False)
-        self._check = Call(runtime.claude_status, self)
+        self._check = Call(lambda: runtime.provider_status(self.provider), self)
         self._check.done.connect(self.on_status)
         self._check.start()
 
@@ -387,15 +399,15 @@ class ClaudeDialog(QDialog):
         self.log.insertPlainText(text)
         self.log.ensureCursorVisible()
         m = _URL.search(text)
-        if m and "claude" in m.group(0):
+        if m and ("claude" in m.group(0) or "openai" in m.group(0) or "chatgpt" in m.group(0)):
             url = m.group(0)
-            self.link.setText(f"Brauseris avanes Claude'i sisselogimine. Kui see ei avanenud, "
+            self.link.setText(f"Brauseris avanes {self.ai} sisselogimine. Kui see ei avanenud, "
                               f"<a href=\"{url}\">ava sisselogimise leht siit</a>.")
         if "code" in text.lower() and ">" in text:
             self.code_row.setVisible(True)
 
     def install(self):
-        if runtime.git_missing_on_windows():
+        if self.provider == "claude" and runtime.git_missing_on_windows():
             r = QMessageBox.question(
                 self, "Git for Windows puudub",
                 "Claude Code vajab Windowsis Git for Windowsit. Avan allalaadimise lehe: paigalda see "
@@ -404,22 +416,22 @@ class ClaudeDialog(QDialog):
             if r == QMessageBox.Yes:
                 QDesktopServices.openUrl(QUrl(runtime.GIT_DOWNLOAD))
             return
-        self.status.setText("Paigaldan Claude Code'i… (võtab mõne minuti)")
-        self._run(runtime.claude_install_command(), self.on_installed)
+        self.status.setText(f"Paigaldan: {self.tool}… (võtab mõne minuti)")
+        self._run(runtime.provider_install_command(self.provider), self.on_installed)
 
     def on_installed(self, code: int):
         self.proc = None
         runtime.prepare_env()  # uus ~/.local/bin PATH-i
         if code != 0:
             QMessageBox.warning(self, "Paigaldus ebaõnnestus",
-                                "Claude Code'i paigaldus ebaõnnestus. Üksikasjad on aknas all.\n"
-                                f"Käsitsi paigaldamise juhend: {runtime.CLAUDE_DOCS}")
+                                f"{self.tool}: paigaldus ebaõnnestus. Üksikasjad on aknas all.\n"
+                                f"Käsitsi paigaldamise juhend: {runtime.provider_docs(self.provider)}")
         self.refresh()
 
     def login(self):
-        self.link.setText("Avan brauseris Claude'i sisselogimise… Logi seal sisse ja kinnita.")
+        self.link.setText(f"Avan brauseris {self.ai} sisselogimise… Logi seal sisse ja kinnita.")
         self.code.clear()
-        self._run(runtime.claude_login_command(self.kind.currentData()), self.on_logged_in)
+        self._run(runtime.provider_login_command(self.provider, self.kind.currentData()), self.on_logged_in)
 
     def send_code(self):
         if self.proc and self.code.text().strip():
@@ -434,7 +446,7 @@ class ClaudeDialog(QDialog):
         self.refresh()
 
     def logout(self):
-        self._run(runtime.claude_logout_command(), lambda code: (setattr(self, "proc", None), self.refresh()))
+        self._run(runtime.provider_logout_command(self.provider), lambda code: (setattr(self, "proc", None), self.refresh()))
 
     def close_dialog(self):
         if self.proc:
@@ -518,7 +530,7 @@ class MainWindow(QMainWindow):
         self.settings = QSettings("videotrans", "videotrans")
         self.files: list[Path] = []
         self.job: Job | None = None
-        self.claude = ("unknown", "Kontrollin Claude Code'i…")
+        self.claude = ("unknown", "Kontrollin…")  # valitud pakkuja olek
         self.outputs: list[Path] = []
         self.file_idx, self.file_total = 0, 0
         self.started = 0.0
@@ -551,10 +563,15 @@ class MainWindow(QMainWindow):
         for code, name in LANGUAGES:
             self.lang.addItem(name, code)
         form.addRow("Keel:", self.lang)
-        self.summary = QCheckBox("Kokkuvõte ja peatükid (vajab Claude Code'i)")
+        self.summary = QCheckBox("Kokkuvõte ja peatükid (vajab Claude'i või ChatGPT-d)")
         form.addRow("", self.summary)
-        self.vision = QCheckBox("Loe ka ekraanil olevat teksti: parandab nimed ja terminid (Claude)")
+        self.vision = QCheckBox("Loe ka ekraanil olevat teksti: parandab nimed ja terminid")
         form.addRow("", self.vision)
+        self.provider = QComboBox()
+        self.provider.addItem("Claude (Claude Code)", "claude")
+        self.provider.addItem("ChatGPT (OpenAI Codex)", "chatgpt")
+        self.provider.setAccessibleName("Kokkuvõtte ja video-analüüsi keelemudel")
+        form.addRow("Keelemudel:", self.provider)
         self.kind = QComboBox()
         for code, name in VIDEO_KINDS:
             self.kind.addItem(name, code)
@@ -585,7 +602,8 @@ class MainWindow(QMainWindow):
         self.claude_btn.clicked.connect(self.claude_action)
         crow.addWidget(self.claude_label, 1)
         crow.addWidget(self.claude_btn)
-        sl.addRow("Claude:", crow)
+        self.claude_row_label = QLabel("Claude:")
+        sl.addRow(self.claude_row_label, crow)
         mrow = QHBoxLayout()
         self.models_label = QLabel()
         self.models_label.setWordWrap(True)
@@ -643,6 +661,7 @@ class MainWindow(QMainWindow):
         lay.addStretch(0)
 
         self.restore()
+        self.provider.currentIndexChanged.connect(lambda _i: self.check_claude())
         self.refresh_models()
         self.update_buttons()
         QTimer.singleShot(0, self.check_claude)
@@ -654,6 +673,8 @@ class MainWindow(QMainWindow):
         i = self.lang.findData(s.value("lang", "auto"))
         self.lang.setCurrentIndex(max(i, 0))
         self.summary.setChecked(s.value("summary", True, type=bool))
+        prov = s.value("provider", "", type=str) or load().provider
+        self.provider.setCurrentIndex(max(self.provider.findData(prov), 0))
         self.vision.setChecked(s.value("vision", False, type=bool))
         self.kind.setCurrentIndex(max(self.kind.findData(s.value("kind", "camera")), 0))
         self.kind.setEnabled(self.vision.isChecked())
@@ -664,6 +685,7 @@ class MainWindow(QMainWindow):
         s = self.settings
         s.setValue("lang", self.lang.currentData())
         s.setValue("summary", self.summary.isChecked())
+        s.setValue("provider", self.provider.currentData())
         s.setValue("vision", self.vision.isChecked())
         s.setValue("kind", self.kind.currentData())
         s.setValue("out", self.out_dir)
@@ -707,35 +729,45 @@ class MainWindow(QMainWindow):
         self.start_btn.setEnabled(bool(self.files) and not busy)
         self.cancel_btn.setEnabled(busy)
         for w in (self.drop, self.remove_btn, self.clear_btn, self.lang, self.summary, self.vision,
-                  self.out_btn, self.models_btn):
+                  self.provider, self.out_btn, self.models_btn):
             w.setEnabled(not busy)
         self.kind.setEnabled(not busy and self.vision.isChecked())
         self.out_reset.setEnabled(not busy and bool(self.out_dir))
 
-    # --- Claude ja mudelid --------------------------------------------------------------------
+    # --- keelemudel (Claude / ChatGPT) ja mudelid ----------------------------------------------
+    @property
+    def ai(self) -> str:
+        return self.provider.currentData() or "claude"
+
     def check_claude(self):
-        self.claude_label.setText("Kontrollin Claude Code'i…")
+        provider = self.ai
+        self.claude_row_label.setText(llm.name(provider) + ":")
+        self.claude_label.setText(f"Kontrollin: {TOOL[provider]}…")
         self.claude_btn.setEnabled(False)
-        self._claude_call = Call(runtime.claude_status, self)
+        self._claude_call = Call(lambda: (provider, runtime.provider_status(provider)), self)
         self._claude_call.done.connect(self.on_claude)
         self._claude_call.start()
 
     def on_claude(self, res):
         if isinstance(res, Exception):
-            res = ("unknown", f"Kontroll ebaõnnestus: {res}")
+            res = (self.ai, ("unknown", f"Kontroll ebaõnnestus: {res}"))
+        provider, res = res
+        if provider != self.ai:
+            return  # vahepeal valiti teine pakkuja; selle kontroll on juba teel
         self.claude = res
         state, text = res
+        plan = ("tasulist Claude'i plaani (Pro, Max, Team või Enterprise)" if provider == "claude"
+                else "ChatGPT kontot (Plus, Pro, Business, Edu või Enterprise)")
         hint = {
-            "missing": "Ilma selleta saad subtiitrid ja transkriptsiooni, aga mitte kokkuvõtet. "
-                       "Vaja on tasulist Claude'i plaani (Pro, Max, Team või Enterprise).",
-            "logged_out": "Logi sisse oma Claude'i kontoga (avaneb brauser).",
+            "missing": f"Ilma selleta saad subtiitrid ja transkriptsiooni, aga mitte kokkuvõtet. Vaja on {plan}.",
+            "logged_out": f"Logi sisse oma {llm.name(provider)} kontoga (avaneb brauser).",
         }.get(state, "")
         self.claude_label.setText(text + (f"\n{hint}" if hint else ""))
         self.claude_btn.setText({"missing": "Paigalda ja logi sisse…", "logged_out": "Logi sisse…"}.get(state, "Seaded…"))
         self.claude_btn.setEnabled(True)
 
     def claude_action(self):
-        ClaudeDialog(self).exec()
+        ProviderDialog(self, self.ai).exec()
         self.check_claude()
 
     def refresh_models(self):
@@ -783,16 +815,17 @@ class MainWindow(QMainWindow):
         want_claude = self.summary.isChecked() or self.vision.isChecked()
         use_claude = want_claude
         if want_claude and self.claude[0] in ("missing", "logged_out"):
-            box = QMessageBox(QMessageBox.Question, "Claude pole valmis",
-                              "Kokkuvõtte ja video-analüüsi jaoks on vaja Claude'i (paigaldatud ja sisse logitud).",
-                              QMessageBox.Cancel, self)
-            setup = box.addButton("Seadista Claude…", QMessageBox.AcceptRole)
+            name = llm.name(self.ai)
+            box = QMessageBox(QMessageBox.Question, f"{name} pole valmis",
+                              f"Kokkuvõtte ja video-analüüsi jaoks on vaja {TOOL[self.ai]} (paigaldatud ja sisse "
+                              "logitud).", QMessageBox.Cancel, self)
+            setup = box.addButton(f"Seadista {name}…", QMessageBox.AcceptRole)
             without = box.addButton("Jätka ilma (ainult subtiitrid ja tekst)", QMessageBox.DestructiveRole)
             box.exec()
             if box.clickedButton() is setup:
-                ClaudeDialog(self).exec()
-                self.claude = runtime.claude_status()
-                self.on_claude(self.claude)
+                ProviderDialog(self, self.ai).exec()
+                self.claude = runtime.provider_status(self.ai)
+                self.on_claude((self.ai, self.claude))
                 if self.claude[0] in ("missing", "logged_out"):
                     return
             elif box.clickedButton() is without:
@@ -800,7 +833,7 @@ class MainWindow(QMainWindow):
             else:
                 return
 
-        args = ["--progress", "-l", lang]
+        args = ["--progress", "-l", lang, "--provider", self.ai]
         if not (use_claude and self.summary.isChecked()):
             args.append("--no-summary")
         if use_claude and self.vision.isChecked():
@@ -853,6 +886,7 @@ class MainWindow(QMainWindow):
 
     def set_progress(self, stage: str, pct: int | None):
         a, b, text = STAGES.get(stage, (0, 100, stage))
+        text = text.replace("{ai}", llm.name(self.ai))
         frac = (a + (b - a) * (pct or 0) / 100) / 100
         n = max(self.file_total, 1)
         self.bar.setValue(int(((max(self.file_idx, 1) - 1) + frac) / n * 1000))

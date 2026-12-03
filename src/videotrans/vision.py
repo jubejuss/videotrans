@@ -1,4 +1,4 @@
-"""Valikuline video-analüüs: kaadrid videost → Claude vaatab neid koos transkriptsiooniga.
+"""Valikuline video-analüüs: kaadrid videost → keelemudel (Claude või ChatGPT) vaatab neid koos transkriptsiooniga.
 
 Tulemus:
 - parandused (valesti kuuldud nimed, terminid, numbrid, mis on ekraanil kirjas) → rakenduvad sõnadele,
@@ -13,7 +13,7 @@ import shutil
 from dataclasses import replace
 from pathlib import Path
 
-from . import osutil, subtitles
+from . import llm, osutil, subtitles
 from .config import AsrConfig, VisionConfig
 from .summary import LANG_NAMES, compact_transcript, to_seconds
 
@@ -135,7 +135,8 @@ def _thin(frames: list[tuple[float, Path]], max_frames: int, min_gap: float = 2.
 PROMPT = """Allpool on video automaatne transkriptsioon (kõnetuvastus, sisaldab vigu). Lisaks on sul videost
 võetud kaadrid (JPEG-failid kaustas {frames_dir}). Video: „{title}“. Keel: {lang}.
 
-Loe Read-tööriistaga läbi KÕIK allpool loetletud kaadrid. Seejärel võrdle ekraanil nähtavat transkriptsiooniga.
+Vaata läbi KÕIK allpool loetletud kaadrid (loe failid Read-tööriistaga; kui pildid on sõnumile juba lisatud,
+on need samas järjekorras nagu loetelus). Seejärel võrdle ekraanil nähtavat transkriptsiooniga.
 
 KAADRID (fail – aeg videos):
 {frame_list}
@@ -242,13 +243,15 @@ def analyze(cfg: VisionConfig, asr_cfg: AsrConfig, video: Path, words: list, tit
     if run is not None:
         text = run(prompt, frames_dir)
     else:
-        log(f"  video-analüüs: {len(frames) + len(moments)} kaadrit → {' '.join(cfg.command[:2])}…")
-        cmd = list(cfg.command) + ["--add-dir", str(frames_dir)]
+        provider = cfg.provider or llm.CLAUDE
+        images = [p for _t, p in frames] + [p for _t, p, _q in moments]
+        cmd = llm.vision_command(provider, cfg.command, frames_dir, images)
+        log(f"  video-analüüs: {len(images)} kaadrit → {llm.name(provider)} ({' '.join(cmd[:2])})…")
         try:
             r = osutil.run(cmd, input=prompt, capture_output=True, text=True, timeout=cfg.timeout_s,
-                               cwd=frames_dir)
+                           cwd=frames_dir)
         except FileNotFoundError as e:
-            raise VisionError(f"{cfg.command[0]} puudub (Claude Code: {osutil.install_hint('claude')})") from e
+            raise VisionError(f"{cmd[0]} puudub ({osutil.install_hint(Path(cmd[0]).stem)})") from e
         if r.returncode != 0:
             raise VisionError((r.stderr or r.stdout).strip()[-300:])
         text = r.stdout

@@ -40,10 +40,14 @@ def cuda_whisper_dir() -> Path:
 
 
 def _claude_dirs() -> list[Path]:
+    """Claude Code'i ja Codexi (ChatGPT) tavalised paigalduskohad."""
     home = Path.home()
-    dirs = [home / ".local" / "bin", home / ".claude" / "local"]
+    dirs = [home / ".local" / "bin", home / ".claude" / "local",
+            home / ".codex" / "packages" / "standalone" / "current" / "bin"]
     if osutil.IS_WIN:
-        dirs += [Path(os.environ.get("APPDATA", home / "AppData" / "Roaming")) / "npm"]
+        local = Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
+        dirs += [Path(os.environ.get("APPDATA", home / "AppData" / "Roaming")) / "npm",
+                 local / "Programs" / "OpenAI" / "Codex" / "bin"]
     else:
         dirs += [Path("/opt/homebrew/bin"), Path("/usr/local/bin"), home / ".npm-global" / "bin"]
     return dirs
@@ -134,6 +138,74 @@ def git_missing_on_windows() -> bool:
 
 
 GIT_DOWNLOAD = "https://git-scm.com/download/win"
+
+
+# --- ChatGPT (OpenAI Codex CLI) ------------------------------------------------------------------
+
+CODEX_DOCS = "https://developers.openai.com/codex/cli"
+
+
+def codex_status() -> tuple[str, str]:
+    """→ ("missing" | "logged_out" | "ok" | "unknown", selgitus). `codex login status` → „Logged in using …“."""
+    exe = osutil.which("codex")
+    if not exe:
+        return "missing", "Codex (ChatGPT) pole paigaldatud"
+    try:
+        r = osutil.run([exe, "login", "status"], capture_output=True, text=True, timeout=30)
+    except Exception as e:  # noqa: BLE001
+        return "unknown", f"Codex leitud, kuid kontroll ebaõnnestus ({e})"
+    out = ((r.stdout or "") + (r.stderr or "")).lower()
+    if r.returncode == 0 and "logged in" in out and "not logged in" not in out:
+        how = " (ChatGPT konto)" if "chatgpt" in out else " (API võti)" if "api key" in out else ""
+        return "ok", "ChatGPT valmis" + how
+    if "not logged in" in out or r.returncode != 0:
+        return "logged_out", "Codex on paigaldatud, aga sisse logimata"
+    return "unknown", "Codex leitud (sisselogimist ei saanud kontrollida)"
+
+
+def codex_install_command() -> list[str]:
+    """Codexi ametlik paigaldaja (kasutaja kausta, administraatori õigusi ega Node.js-i pole vaja)."""
+    if osutil.IS_WIN:
+        return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                "irm https://chatgpt.com/codex/install.ps1 | iex"]
+    return ["/bin/bash", "-c", "curl -fsSL https://chatgpt.com/codex/install.sh | sh"]
+
+
+# --- pakkujad (kokkuvõte ja video-analüüs) ---------------------------------------------------------
+
+PROVIDERS = {"claude": "Claude", "chatgpt": "ChatGPT"}
+
+PROVIDER_LOGIN_KINDS = {
+    "claude": LOGIN_KINDS,
+    "chatgpt": [("chatgpt", "ChatGPT konto (Plus, Pro, Business, Edu, Enterprise)", []),
+                ("device", "ChatGPT konto, seadmekoodiga (kui brauseri tagasisuunamine ei tööta)",
+                 ["--device-auth"])],
+}
+
+
+def provider_status(provider: str) -> tuple[str, str]:
+    return codex_status() if provider == "chatgpt" else claude_status()
+
+
+def provider_install_command(provider: str) -> list[str]:
+    return codex_install_command() if provider == "chatgpt" else claude_install_command()
+
+
+def provider_login_command(provider: str, kind: str) -> list[str]:
+    if provider == "chatgpt":
+        flags = next((f for k, _, f in PROVIDER_LOGIN_KINDS["chatgpt"] if k == kind), [])
+        return [osutil.which("codex") or "codex", "login", *flags]
+    return claude_login_command(kind)
+
+
+def provider_logout_command(provider: str) -> list[str]:
+    if provider == "chatgpt":
+        return [osutil.which("codex") or "codex", "logout"]
+    return claude_logout_command()
+
+
+def provider_docs(provider: str) -> str:
+    return CODEX_DOCS if provider == "chatgpt" else CLAUDE_DOCS
 
 
 # --- Windows: NVIDIA ------------------------------------------------------------------------------

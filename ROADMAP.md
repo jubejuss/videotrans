@@ -46,10 +46,12 @@ Uue idee lisamiseks kopeeri allolev mall ja täida see.
 ## 4. Kokkuvõtte alternatiivsed mudelid
 
 - **Kirjeldus:** kokkuvõtte ja peatükkide tegemiseks saab `claude` käsurea asemel kasutada otse Anthropicu API võtit või ChatGPT / OpenAI mudelit. Valik tehakse seadetes.
+- **Tehtud:** ChatGPT on valitav pakkuja (rakenduses **Keelemudel**, käsureal `--provider chatgpt`, seadetes `provider = "chatgpt"`). Kasutatakse OpenAI Codex CLI-d (`codex exec`), sisselogimine ChatGPT kontoga rakenduse seest, video-analüüs töötab samuti (kaadrid lisatakse piltidena). Codex toetab ka OpenAI API võtit (`codex login --with-api-key`).
+- **Alles:** otse Anthropicu või OpenAI API võtmega töötamine ilma käsureatööriistata (serveriversiooni jaoks, punkt 3); võtme hoidmine süsteemi võtmehoidlas.
 - **Miks:** kõigil pole Claude Code'i tellimust; organisatsioonil võib olla juba olemas OpenAI või Anthropicu API leping. API võti on ka serveriversiooni (punkt 3) eeldus.
 - **Eeltingimused:** API võtme turvaline hoidmine (süsteemi võtmehoidla või keskkonnamuutuja, mitte seadete fail); sama viip peab andma eri mudelitega võrreldava tulemuse.
 - **Hinnanguline maht:** väike–keskmine.
-- **Staatus:** idee.
+- **Staatus:** töös (ChatGPT valmis, otsene API võti alles).
 
 ## 5. Installerite allkirjastamine
 

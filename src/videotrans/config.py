@@ -9,11 +9,16 @@ import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
+from . import llm
 from .osutil import default_cache_dir
 
 CONFIG_PATH = Path(os.environ.get("VIDEOTRANS_CONFIG", "~/.config/videotrans/config.toml")).expanduser()
 
 CONFIG_TEMPLATE = """# videotrans – seadistus. Kõik väljad on valikulised; kommenteeritud read näitavad vaikeväärtust.
+
+# Kokkuvõtte ja video-analüüsi keelemudel: "claude" (Claude Code) või "chatgpt" (OpenAI Codex CLI,
+# sisselogimine ChatGPT kontoga). Ühekordselt: videotrans --provider chatgpt video.mp4
+# provider = "claude"
 
 [asr]
 # whisper_bin = "whisper-cli"
@@ -33,15 +38,17 @@ CONFIG_TEMPLATE = """# videotrans – seadistus. Kõik väljad on valikulised; k
 
 [summary]
 # enabled = true
-# command = ["claude", "-p", "--output-format", "text"]
+# provider = ""             # tühi = ülemine `provider`
+# command = []              # tühi = pakkuja vaikekäsk; nt ["claude", "-p", "--output-format", "text"]
 # timeout_s = 600
 
 [vision]
 # Video-analüüs: Claude vaatab videost võetud kaadreid ja parandab transkriptsioonis valesti kuuldud
-# nimed, terminid ja numbrid, mis on ekraanil (nt slaididel) kirjas. Kasutab sama `claude` käsku.
+# nimed, terminid ja numbrid, mis on ekraanil (nt slaididel) kirjas. Kasutab sama pakkujat (Claude või ChatGPT).
 # Sisse ka ühekordselt: videotrans --vision video.mp4
 # enabled = false
-# command = ["claude", "-p", "--output-format", "text", "--allowedTools", "Read"]
+# provider = ""             # tühi = ülemine `provider`
+# command = []              # tühi = pakkuja vaikekäsk
 # interval_s = 30.0         # vähemalt üks kaader iga N sekundi järel
 # scene_threshold = 0.3     # stseenivahetuse tundlikkus (väiksem = rohkem kaadreid)
 # keyframes_only = true     # false = vaata kõiki kaadreid (aeglasem; ekraanisalvestustes vajalik)
@@ -76,15 +83,16 @@ class OutputConfig:
 @dataclass
 class SummaryConfig:
     enabled: bool = True
-    command: list[str] = field(default_factory=lambda: ["claude", "-p", "--output-format", "text"])
+    provider: str = ""  # tühi = Config.provider
+    command: list[str] = field(default_factory=list)  # tühi = pakkuja vaikekäsk (llm.py)
     timeout_s: int = 600
 
 
 @dataclass
 class VisionConfig:
     enabled: bool = False
-    command: list[str] = field(default_factory=lambda: ["claude", "-p", "--output-format", "text",
-                                                        "--allowedTools", "Read"])
+    provider: str = ""  # tühi = Config.provider
+    command: list[str] = field(default_factory=list)  # tühi = pakkuja vaikekäsk (llm.py)
     interval_s: float = 30.0
     scene_threshold: float = 0.3
     min_gap_s: float = 2.0
@@ -98,6 +106,7 @@ class VisionConfig:
 
 @dataclass
 class Config:
+    provider: str = "claude"
     asr: AsrConfig = field(default_factory=AsrConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
     summary: SummaryConfig = field(default_factory=SummaryConfig)
@@ -124,4 +133,19 @@ def load(path: Path | None = None) -> Config:
         _fill(cfg.vision, data.get("vision", {}))
         if data.get("cache_dir"):
             cfg.cache_dir = Path(data["cache_dir"]).expanduser()
+        if data.get("provider"):
+            cfg.provider = str(data["provider"])
+    set_provider(cfg, None)
+    return cfg
+
+
+def set_provider(cfg: Config, provider: str | None) -> Config:
+    """`provider` antud (nt --provider) → kehtib kõigele; None → [summary]/[vision] oma või ülemine väärtus."""
+    if provider:
+        cfg.provider = cfg.summary.provider = cfg.vision.provider = llm.normalize(provider)
+        cfg.summary.command, cfg.vision.command = [], []
+        return cfg
+    cfg.provider = llm.normalize(cfg.provider)
+    cfg.summary.provider = llm.normalize(cfg.summary.provider or cfg.provider)
+    cfg.vision.provider = llm.normalize(cfg.vision.provider or cfg.provider)
     return cfg

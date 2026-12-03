@@ -1,9 +1,10 @@
-"""Kokkuvõte + peatükid transkriptsioonist keelemudeliga (vaikimisi `claude -p`)."""
+"""Kokkuvõte + peatükid transkriptsioonist keelemudeliga (Claude Code `claude -p` või ChatGPT `codex exec`)."""
 from __future__ import annotations
 
 import json
 import re
-from . import osutil, subtitles
+from pathlib import Path
+from . import llm, osutil, subtitles
 from .config import SummaryConfig
 
 LANG_NAMES = {"et": "eesti", "en": "inglise", "ru": "vene", "fi": "soome", "de": "saksa", "sv": "rootsi",
@@ -91,11 +92,13 @@ def generate(cfg: SummaryConfig, words: list, title: str, lang: str, run=None, l
     if run is not None:
         text = run(prompt)
     else:
-        log("  kokkuvõte ja peatükid (" + " ".join(cfg.command[:2]) + ")…")
+        provider = cfg.provider or llm.CLAUDE
+        cmd = llm.summary_command(provider, cfg.command)
+        log(f"  kokkuvõte ja peatükid ({llm.name(provider)}: {' '.join(cmd[:2])})…")
         try:
-            r = osutil.run(cfg.command, input=prompt, capture_output=True, text=True, timeout=cfg.timeout_s)
+            r = osutil.run(cmd, input=prompt, capture_output=True, text=True, timeout=cfg.timeout_s)
         except FileNotFoundError as e:
-            raise RuntimeError(f"{cfg.command[0]} puudub (Claude Code: {osutil.install_hint('claude')})") from e
+            raise RuntimeError(f"{cmd[0]} puudub ({osutil.install_hint(Path(cmd[0]).stem)})") from e
         if r.returncode != 0:
             raise RuntimeError((r.stderr or r.stdout).strip()[-300:])
         text = r.stdout

@@ -400,3 +400,66 @@ def test_claude_status(tmp_path, monkeypatch):
     assert runtime.claude_login_command("console")[1:] == ["auth", "login", "--console"]
     monkeypatch.setenv("PATH", str(tmp_path / "none"))
     assert runtime.claude_status()[0] == "missing"
+
+
+def test_codex_status(tmp_path, monkeypatch):
+    from videotrans import runtime
+    fake = tmp_path / "codex"
+    fake.write_text(f'#!{sys.executable}\nimport sys, os\n'
+                    'ok = os.path.exists(sys.argv[0] + ".ok")\n'
+                    'print("Logged in using ChatGPT" if ok else "Not logged in", file=sys.stderr)\n'
+                    'sys.exit(0 if ok else 1)\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert runtime.provider_status("chatgpt")[0] == "logged_out"
+    (tmp_path / "codex.ok").write_text("")
+    assert runtime.provider_status("chatgpt") == ("ok", "ChatGPT valmis (ChatGPT konto)")
+    assert runtime.provider_login_command("chatgpt", "device")[1:] == ["login", "--device-auth"]
+    assert runtime.provider_logout_command("chatgpt")[1:] == ["logout"]
+    monkeypatch.setenv("PATH", str(tmp_path / "none"))
+    assert runtime.provider_status("chatgpt")[0] == "missing"
+
+
+def test_provider_config(tmp_path):
+    from videotrans import config, llm
+    p = tmp_path / "c.toml"
+    p.write_text('provider = "openai"\n[vision]\nprovider = "claude"\n', encoding="utf-8")
+    cfg = config.load(p)
+    assert (cfg.provider, cfg.summary.provider, cfg.vision.provider) == ("chatgpt", "chatgpt", "claude")
+    assert llm.summary_command(cfg.summary.provider, cfg.summary.command)[:2] == ["codex", "exec"]
+    config.set_provider(cfg, "claude")
+    assert cfg.summary.provider == cfg.vision.provider == "claude"
+    assert config.load(tmp_path / "none.toml").summary.provider == "claude"
+    with pytest.raises(ValueError):
+        config.set_provider(cfg, "gemini")
+
+
+def test_vision_command_per_provider(tmp_path):
+    from videotrans import llm
+    imgs = [tmp_path / "f_0001.jpg", tmp_path / "u_0001.jpg"]
+    c = llm.vision_command("claude", [], tmp_path, imgs)
+    assert c[0] == "claude" and c[-2:] == ["--add-dir", str(tmp_path)] and "Read" in c
+    c = llm.vision_command("chatgpt", [], tmp_path, imgs)
+    assert c[:2] == ["codex", "exec"] and "-s" in c and c[c.index("-s") + 1] == "read-only"
+    assert c[-2:] == [f"--image={imgs[0]}", f"--image={imgs[1]}"]
+    assert "-" not in c  # viip tuleb stdin-ist, mitte positsioonilise argumendina
+
+
+def test_summary_with_fake_codex(env, tmp_path, monkeypatch):
+    cfg, video = env
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake = bindir / "codex"
+    reply = fake_summary("TRANSKRIPTSIOON")
+    fake.write_text(f'#!{sys.executable}\nimport sys\n'
+                    'assert sys.argv[1] == "exec" and "--ephemeral" in sys.argv\n'
+                    'assert "TRANSKRIPTSIOON" in sys.stdin.read()\n'
+                    'print("codex progress", file=sys.stderr)\n'
+                    f'print({reply!r})\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    from videotrans.config import set_provider
+    set_provider(cfg, "chatgpt")
+    out = cli.process(cfg, video, lang="et", out_dir=tmp_path / "o")
+    md = next(p for p in out if p.suffix == ".md").read_text(encoding="utf-8")
+    assert "Video tervitab." in md
