@@ -390,7 +390,7 @@ def test_model_download_resumes(tmp_path, monkeypatch):
 def test_claude_status(tmp_path, monkeypatch):
     from videotrans import runtime
     fake = tmp_path / "claude"
-    fake.write_text('#!/usr/bin/env python3\nimport sys, json, os\n'
+    fake.write_text(f'#!{sys.executable}\nimport sys, json, os\n'
                     'print(json.dumps({"loggedIn": os.path.exists(sys.argv[0] + ".ok"), "subscriptionType": "pro"}))\n')
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path))
