@@ -228,6 +228,62 @@ videotrans --vision loeng.mp4               # vaata ka videopilti (slaidid, nime
 
 Toetatud failitüübid: `.mp4 .mov .m4v .mkv .webm .avi .mp3 .m4a .wav .aac .flac .ogg`.
 
+Kui failinimes või kaustas on tühikuid, pane tee jutumärkidesse: `videotrans ~/Downloads/"koosolek 12.03.mp4"` (macOS-is töötab ka faili lohistamine terminaliaknasse).
+
+#### Näited olukordade kaupa
+
+**macOS (Terminal)**
+
+```bash
+# Eestikeelne loeng: subtiitrid, transkriptsioon, kokkuvõte ja peatükid video kõrvale
+videotrans -l et ~/Downloads/loeng.mp4
+
+# Slaididega ettekanne: nimed ja terminid kontrollitakse ka slaididelt üle
+videotrans -l et --vision ~/Downloads/ettekanne.mp4
+
+# Ingliskeelne veebiseminar, tulemused töölauale eraldi kausta
+videotrans -l en -o ~/Desktop/veebiseminar ~/Downloads/webinar.mp4
+
+# Konfidentsiaalne koosolek: ainult subtiitrid ja tekst, midagi ei lähe internetti
+videotrans -l et --no-summary -f srt,txt ~/Documents/koosolek.m4a
+
+# Terve kaust korraga (kõik video- ja helifailid järjest)
+videotrans -l et ~/Movies/koolitus/
+
+# Tarkvara tutvustus / ekraanisalvestus: tundlikum stseenituvastus eraldi seadistusfailiga
+mkdir -p ~/.config/videotrans
+printf '[vision]\nscene_threshold = 0.1\n' > ~/.config/videotrans/ekraan.toml
+VIDEOTRANS_CONFIG=~/.config/videotrans/ekraan.toml videotrans -l et --vision ~/Desktop/demo.mov
+
+# Tulemus tuli vale, tee nullist uuesti
+videotrans --force -l et ~/Downloads/loeng.mp4
+```
+
+**Windows (PowerShell)**
+
+```powershell
+# Eestikeelne loeng
+videotrans -l et $HOME\Downloads\loeng.mp4
+
+# Slaididega ettekanne koos video-analüüsiga
+videotrans -l et --vision $HOME\Downloads\ettekanne.mp4
+
+# Ingliskeelne veebiseminar, tulemused töölauale
+videotrans -l en -o $HOME\Desktop\veebiseminar $HOME\Downloads\webinar.mp4
+
+# Konfidentsiaalne koosolek ilma Claude'ita
+videotrans -l et --no-summary -f srt,txt $HOME\Documents\koosolek.m4a
+
+# Ekraanisalvestus: tundlikum stseenituvastus
+New-Item -ItemType Directory -Force $HOME\.config\videotrans | Out-Null
+Set-Content $HOME\.config\videotrans\ekraan.toml "[vision]`nscene_threshold = 0.1"
+$env:VIDEOTRANS_CONFIG = "$HOME\.config\videotrans\ekraan.toml"
+videotrans -l et --vision $HOME\Desktop\demo.mp4
+Remove-Item Env:VIDEOTRANS_CONFIG     # tagasi tavaseadistusele
+```
+
+`VIDEOTRANS_CONFIG` asendab põhiseadistuse selle käivituse jaoks (seadeid ei liideta). Kui sul on põhiseadistuses muid muudatusi, kopeeri need ka eraldi faili. Kui teed ekraanisalvestusi sageli, pane `scene_threshold = 0.1` lihtsalt põhiseadistusse (vt [Seadistus](#6-seadistus-valikuline)).
+
 ---
 
 ### C. Video-analüüs (valikuline)
