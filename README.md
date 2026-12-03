@@ -13,7 +13,7 @@ Kõige lihtsam on kasutada valmis rakendust. Sinna on ffmpeg ja whisper.cpp juba
 | macOS | `Videotrans-<versioon>-macOS-arm64.dmg` | Apple Silicon (M1 või uuem), macOS 13+ |
 | Windows | `Videotrans-Setup-<versioon>-Windows-x64.exe` | Windows 10 (22H2) või 11, 64-bitine |
 
-Failid on GitHubi lehel **Releases** (või Actions → build → viimane käivitus → Artifacts).
+**Allalaadimine:** <https://github.com/jubejuss/videotrans/releases/latest> – lehe allosas **Assets** on `.dmg` (macOS) ja `.exe` (Windows). GitHubi kontot pole vaja.
 
 1. **Paigalda.**
    - macOS: ava DMG ja lohista **Videotrans** kausta **Applications**.
@@ -140,7 +140,7 @@ Iga fail kulutab kokkuvõtte jaoks ühe Claude'i päringu ja video-analüüsi ko
 
 ### Koodi allalaadimine
 
-Repo on privaatne, nii et vajad GitHubi kontot, millele on repo jagatud. Kloonimiseks:
+Repo on avalik, GitHubi kontot pole vaja. Kloonimiseks:
 
 ```bash
 git clone https://github.com/jubejuss/videotrans.git ~/Developer/videotrans
@@ -151,7 +151,7 @@ Windowsis (PowerShell):
 git clone https://github.com/jubejuss/videotrans.git $HOME\Developer\videotrans
 ```
 
-Git küsib esimesel korral GitHubi sisselogimist (brauseris). Teine võimalus: GitHubis **Code → Download ZIP** ja paki lahti samasse kohta. ZIP-iga saad aga uuendused ainult uue ZIP-i abil, Gitiga piisab `git pull`-ist (vt [Uuendamine](#8-uuendamine)).
+Teine võimalus: GitHubis **Code → Download ZIP** ja paki lahti samasse kohta. ZIP-iga saad aga uuendused ainult uue ZIP-i abil, Gitiga piisab `git pull`-ist (vt [Uuendamine](#8-uuendamine)).
 
 > **Ära liiguta ega kustuta seda kausta pärast paigaldust.** Paigaldus viitab otse sellele kaustale (`pip install -e`), nii et muudatused ja uuendused jõuavad kohe kasutusse. Kui kausta liigutad, käivita paigaldus uuesti.
 
@@ -494,7 +494,6 @@ whisper.cpp uuendamine: macOS-is `brew upgrade whisper-cpp`; Windowsis kustuta k
 | Ingliskeelne video tuli eesti keeles | üldine mudel puudub, nii et tööriist eeldas eesti keelt: `./install.sh --multilang` või `-l en` |
 | Vale keel tuvastati | anna keel ette: `-l et` |
 | Kokkuvõtet pole, failis `.md` ainult transkriptsioon | kontrolli, et `claude -p "tere"` vastab terminalis (paigaldatud, sisse logitud, plaan lubab Claude Code'i); muidu kasuta `--no-summary` |
-| `git clone` annab `Repository not found` | repo on privaatne: palu omanikul see sulle jagada ja logi Gitis sisse oma GitHubi kontoga |
 | Kordused või mõttetu tekst vaiksetes kohtades | kontrolli, et VAD-mudel on olemas (`videotrans doctor`); vajadusel vähenda `max_context` (nt 32) |
 | `faili ei saanud lugeda/pilvest alla laadida` | ava fail Finderis või vali **Download Now**; kontrolli võrku |
 | Lohistamisel ei juhtu midagi | vaata `~/Library/Logs/videotrans.log`; macOS võib küsida luba kausta lugemiseks |
