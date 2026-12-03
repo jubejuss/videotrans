@@ -42,10 +42,11 @@ Paigaldusskriptid panevad suurema osa ise paika. Täpsemalt on see kirjas iga s�
 
 | Tarkvara | Milleks | macOS | Windows |
 |---|---|---|---|
-| Python 3.11+ | tööriist ise | `brew install python@3.12` | `install.ps1` paigaldab |
-| ffmpeg | heli ja kaadrite eraldamine videost | `brew install ffmpeg` | `install.ps1` paigaldab |
-| whisper.cpp (`whisper-cli`) | kõnetuvastus | `brew install whisper-cpp` | `install.ps1` laadib alla |
-| Git | koodi allalaadimine ja uuendamine; Windowsis vajab seda ka Claude Code | tuleb Xcode'i käsureatööriistadega (`xcode-select --install`) | `winget install -e --id Git.Git` |
+| Homebrew | macOS-is tarkvara paigaldamiseks | **käsitsi** (vt [3A](#3a-macos)) | ei ole vaja (kasutatakse wingetit) |
+| Python 3.11+ | tööriist ise | `install.sh` paigaldab | `install.ps1` paigaldab |
+| ffmpeg | heli ja kaadrite eraldamine videost | `install.sh` paigaldab | `install.ps1` paigaldab |
+| whisper.cpp (`whisper-cli`) | kõnetuvastus | `install.sh` paigaldab | `install.ps1` laadib alla |
+| Git | koodi allalaadimine ja uuendamine; Windowsis vajab seda ka Claude Code | **käsitsi**: Xcode'i käsureatööriistad (`xcode-select --install`) | `winget install -e --id Git.Git` |
 | Claude Code (`claude`) | **valikuline**: kokkuvõte, peatükid ja video-analüüs | vt [Claude Code](#claude-code-valikuline) | vt [Claude Code](#claude-code-valikuline) |
 
 ### Mudelid ja kettaruum
@@ -110,15 +111,28 @@ Git küsib esimesel korral GitHubi sisselogimist (brauseris). Teine võimalus: G
 
 ### 3A. macOS
 
-#### Eeldused
+#### Eeldused (tee käsitsi üks kord)
 
-| Vajalik | Paigaldus |
+1. **Xcode'i käsureatööriistad** (vajalik Giti ja Homebrew jaoks). Terminalis:
+   ```bash
+   xcode-select --install
+   ```
+   Kui need on juba olemas, ütleb käsk nii, ja võid edasi minna.
+2. **Homebrew** (<https://brew.sh>). Terminalis:
+   ```bash
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   ```
+   Paigaldus küsib sinu Maci parooli. Lõpus näitab see kahte käsku, mis lisavad `brew` `PATH`-i (`echo ... >> ~/.zprofile` ja `eval ...`). Käivita need või ava uus terminaliaken.
+3. **Claude Code** (valikuline, kokkuvõtte ja video-analüüsi jaoks): vt [Claude Code](#claude-code-valikuline).
+
+Kõik muu paigaldab `install.sh` ise Homebrew kaudu, kui seda veel pole:
+
+| Mida | Kuidas |
 |---|---|
-| macOS ja Homebrew | <https://brew.sh> |
 | ffmpeg | `brew install ffmpeg` |
-| whisper.cpp | `brew install whisper-cpp` |
-| Python 3.11+ | `brew install python@3.12` (kui pole) |
-| Claude Code (valikuline, kokkuvõtte jaoks) | `claude` peab terminalis töötama ja olema sisse logitud (vt [Claude Code](#claude-code-valikuline)) |
+| whisper.cpp (`whisper-cli`) | `brew install whisper-cpp` |
+| Python 3.11+ | `brew install python@3.12`, kui sobivat versiooni pole (macOS-i oma Python 3.9 on liiga vana) |
+| Pythoni keskkond, mudelid, Videotrans.app | vt allpool |
 
 #### Paigaldamine
 
@@ -128,6 +142,7 @@ cd ~/Developer/videotrans
 ```
 
 `install.sh` teeb järgmist:
+- paigaldab Homebrew kaudu ffmpegi, whisper.cpp ja vajadusel Python 3.12;
 - loob Pythoni virtuaalkeskkonna `~/.local/share/videotrans/venv` ja käsu `~/.local/bin/videotrans`;
 - laadib kausta `~/tools/whisper-models/` alla mudelid. Juba olemasolevaid faile uuesti alla ei laadita.
   - `taltech-et-verbatim-ggml.bin`: eesti keele mudel, umbes 1,6 GB;
