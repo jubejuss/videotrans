@@ -1,60 +1,429 @@
 # videotrans
 
-Video- või helifailist subtiitrid (SRT/VTT), transkriptsioon (Markdown/tekst), kokkuvõte ja peatükid. Kõnetuvastus käib kohalikult sinu Macis.
+`videotrans` teeb video- või helifailist **subtiitrid** (SRT/VTT), **transkriptsiooni** (Markdown/tekst) ning **kokkuvõtte ja peatükid**. Kõnetuvastus käib täielikult sinu arvutis, internetti on vaja ainult kokkuvõtte ja valikulise video-analüüsi jaoks.
 
-Kasutab samu tööriistu, mis loengute töövoog `loengud`, aga on sellest täiesti sõltumatu:
+---
 
-- **whisper.cpp** (`whisper-cli`) jookseb Apple'i graafikaprotsessoril (Metal). 1,5 tunni salvestuse töötlemine võtab M1-l umbes 5 minutit.
-- **Eesti keele jaoks kasutatakse TalTechi mudelit** `TalTechNLP/whisper-large-v3-turbo-et-verbatim-2604` (GGML). Muude keelte ja keele tuvastamise jaoks on üldine Whisper large-v3-turbo.
-- **Silero VAD** jätab vaikuse ja taustamüra vahele, nii et mudel mõtleb vähem teksti juurde.
-- **Järeltöötlus** eemaldab kordustsüklid (sama fraas vähemalt 3 korda järjest) ja mürasõnad ning jaotab ühele ajatemplile kokku kuhjunud sõnad ühtlaselt.
-- **Subtiitrid** on kuni 2 rida, rea kohta kuni 42 märki ja kestusega kuni 7 sekundit. Tekst murtakse eelistatult lause või koma järelt.
-- **Kokkuvõtte ja peatükid** koostab `claude -p` (Claude Code). Peatükid on YouTube'i vormingus ja need võib otse kirjeldusse kopeerida.
+## 1. Mida see teeb
 
-## Paigaldus
+1. Eraldab videost heli (16 kHz mono WAV). Kui fail on OneDrive'is või iCloudis ainult pilves, laaditakse see enne alla.
+2. Tuvastab keele, kui seda pole ette antud.
+3. Tuvastab kõne whisper.cpp-ga:
+   - eesti keele puhul TalTechi mudeliga `TalTechNLP/whisper-large-v3-turbo-et-verbatim-2604`;
+   - muude keelte puhul üldise mudeliga Whisper large-v3-turbo;
+   - Silero VAD jätab vaikuse ja taustamüra vahele, nii et mudel mõtleb vähem teksti juurde.
+4. Puhastab tulemuse: eemaldab kordustsüklid (sama fraas vähemalt 3 korda järjest), mürasõnad ja kokku kuhjunud ajatemplid.
+5. Teeb subtiitrid. Ühes subtiitris on kuni 2 rida, rea kohta kuni 42 märki ja kestus kuni 7 sekundit. Tekst murtakse eelistatult lause või koma järelt.
+6. Koostab `claude -p` (Claude Code) abil kokkuvõtte ja peatükid YouTube'i vormingus. Iga peatüki juurde kirjutatakse 1–3 lauset selle sisust. Kui see ebaõnnestub, tehakse kõik muu ikkagi ära.
+7. **Valikuline video-analüüs** (vaikimisi väljas, vt [4C](#c-video-analüüs-valikuline)): Claude vaatab videost võetud kaadreid ja parandab transkriptsioonis valesti kuuldud nimed, terminid ja numbrid, mis on ekraanil kirjas. Parandused jõuavad subtiitritesse, teksti ja kokkuvõttesse.
+
+Kiirus: 1,5-tunnise salvestuse kõnetuvastus võtab M1 Macil umbes 5 minutit. Windowsis sõltub kiirus videokaardist: NVIDIA kaardiga (CUDA) on see sama suurusjärk, ainult protsessoriga mitu korda aeglasem.
+
+Töötab **macOS-is** ja **Windows 10/11-s** (Linuxis käsureal samuti). Paigaldus on erinev, kasutamine sama.
+
+---
+
+## 2. Nõuded
+
+### Arvuti
+
+| | macOS | Windows |
+|---|---|---|
+| Süsteem | macOS 13 või uuem | Windows 10 (22H2) või 11, 64-bitine |
+| Protsessor | Apple Silicon (M1 või uuem) soovitatav; Inteli Mac töötab, aga aeglasemalt | x64 |
+| Videokaart | Apple Silicon kasutab Metalit automaatselt | **NVIDIA** (CUDA 12, uus draiver) teeb kõnetuvastuse mitu korda kiiremaks; ilma selleta töötab protsessoril |
+| Mälu (RAM) | vähemalt 8 GB, soovitatav 16 GB | vähemalt 8 GB, soovitatav 16 GB |
+| Kettaruum | ~2,5 GB (vt allpool) | ~3 GB (vt allpool) |
+| Internet | paigaldamiseks; hiljem ainult kokkuvõtte ja video-analüüsi jaoks | sama |
+
+### Tarkvara
+
+Paigaldusskriptid panevad suurema osa ise paika. Täpsemalt on see kirjas iga süsteemi paigaldusjuhendis allpool.
+
+| Tarkvara | Milleks | macOS | Windows |
+|---|---|---|---|
+| Python 3.11+ | tööriist ise | `brew install python@3.12` | `install.ps1` paigaldab |
+| ffmpeg | heli ja kaadrite eraldamine videost | `brew install ffmpeg` | `install.ps1` paigaldab |
+| whisper.cpp (`whisper-cli`) | kõnetuvastus | `brew install whisper-cpp` | `install.ps1` laadib alla |
+| Git | koodi allalaadimine ja uuendamine; Windowsis vajab seda ka Claude Code | tuleb Xcode'i käsureatööriistadega (`xcode-select --install`) | `winget install -e --id Git.Git` |
+| Claude Code (`claude`) | **valikuline**: kokkuvõte, peatükid ja video-analüüs | vt [Claude Code](#claude-code-valikuline) | vt [Claude Code](#claude-code-valikuline) |
+
+### Mudelid ja kettaruum
+
+| Fail | Suurus | Milleks | Kohustuslik |
+|---|---|---|---|
+| `taltech-et-verbatim-ggml.bin` | ~1,6 GB | eesti keele kõnetuvastus (TalTech) | jah |
+| `ggml-silero-v6.2.0.bin` | ~1 MB | vaikuse ja müra vahelejätmine (VAD) | soovitatav |
+| `ggml-large-v3-turbo-q5_0.bin` | ~550 MB | muud keeled ja automaatne keele tuvastus | ainult `--multilang` / `-MultiLang` korral |
+| whisper.cpp Windowsi versioon | CPU ~10 MB, CUDA kuni ~1 GB | kõnetuvastusprogramm | ainult Windowsis |
+
+Lisaks on töö ajal vaja ajutist ruumi: helifail võtab umbes 115 MB iga salvestustunni kohta ja kustutatakse pärast töötlust. Video-analüüsi kaadrid on mõni MB. Vahemällu jäävad ainult väikesed JSON-failid.
+
+> Ilma üldise mudelita (`--multilang`) eeldab tööriist, et kõik failid on eesti keeles. Kui töötled ka inglis- või muukeelseid salvestusi, paigalda see kindlasti.
+
+### Claude Code (valikuline)
+
+Kokkuvõte, peatükid ja video-analüüs tehakse käsuga `claude -p` ehk [Claude Code](https://code.claude.com/docs/en/overview)'iga. Ilma selleta saad subtiitrid ja transkriptsiooni, aga mitte kokkuvõtet (kasuta siis `--no-summary`).
+
+Vaja on:
+- Claude'i kontot, millega Claude Code töötab: tasuline **Pro**, **Max**, **Team** või **Enterprise** plaan või Anthropic Console'i API-konto. Tasuta kontoga Claude Code ei tööta.
+- Claude Code paigaldust ja sisselogimist:
+  ```bash
+  # macOS
+  curl -fsSL https://claude.ai/install.sh | bash
+  ```
+  ```powershell
+  # Windows (PowerShell); enne seda paigalda Git: winget install -e --id Git.Git
+  irm https://claude.ai/install.ps1 | iex
+  ```
+  Seejärel käivita terminalis `claude`, logi brauseris sisse ja sulge see (`/exit`). Kontrolli: `claude -p "tere"` peab vastama.
+
+Iga fail kulutab kokkuvõtte jaoks ühe Claude'i päringu ja video-analüüsi korral veel ühe. Need lähevad sinu Claude'i plaani kasutuslimiidi või API-arve alla.
+
+### Andmed ja privaatsus
+
+- **Kõnetuvastus toimub täielikult sinu arvutis.** Heli ega videot kuhugi ei saadeta.
+- **Kokkuvõtte** jaoks saadetakse Claude'ile transkriptsiooni tekst.
+- **Video-analüüsi** (`--vision`) korral saadetakse Claude'ile lisaks videost võetud vähendatud kaadrid (kuni 70 JPEG-pilti).
+- Kui salvestus on konfidentsiaalne ja ei tohi organisatsioonist väljuda, kasuta `--no-summary` või lülita kokkuvõte seadetes välja (`[summary] enabled = false`). Siis ei lähe midagi internetti.
+
+---
+
+## 3. Paigaldus
+
+### Koodi allalaadimine
+
+Repo on privaatne, nii et vajad GitHubi kontot, millele on repo jagatud. Kloonimiseks:
 
 ```bash
-brew install ffmpeg whisper-cpp
-cd ~/Developers/videotrans
-./install.sh               # tööriist, eesti mudel, VAD ja Videotrans.app
-./install.sh --multilang   # lisaks muud keeled ja keele tuvastus (~550 MB)
+git clone https://github.com/jubejuss/videotrans.git ~/Developer/videotrans
+```
+
+Windowsis (PowerShell):
+```powershell
+git clone https://github.com/jubejuss/videotrans.git $HOME\Developer\videotrans
+```
+
+Git küsib esimesel korral GitHubi sisselogimist (brauseris). Teine võimalus: GitHubis **Code → Download ZIP** ja paki lahti samasse kohta. ZIP-iga saad aga uuendused ainult uue ZIP-i abil, Gitiga piisab `git pull`-ist (vt [Uuendamine](#8-uuendamine)).
+
+> **Ära liiguta ega kustuta seda kausta pärast paigaldust.** Paigaldus viitab otse sellele kaustale (`pip install -e`), nii et muudatused ja uuendused jõuavad kohe kasutusse. Kui kausta liigutad, käivita paigaldus uuesti.
+
+### 3A. macOS
+
+#### Eeldused
+
+| Vajalik | Paigaldus |
+|---|---|
+| macOS ja Homebrew | <https://brew.sh> |
+| ffmpeg | `brew install ffmpeg` |
+| whisper.cpp | `brew install whisper-cpp` |
+| Python 3.11+ | `brew install python@3.12` (kui pole) |
+| Claude Code (valikuline, kokkuvõtte jaoks) | `claude` peab terminalis töötama ja olema sisse logitud (vt [Claude Code](#claude-code-valikuline)) |
+
+#### Paigaldamine
+
+```bash
+cd ~/Developer/videotrans
+./install.sh --multilang
+```
+
+`install.sh` teeb järgmist:
+- loob Pythoni virtuaalkeskkonna `~/.local/share/videotrans/venv` ja käsu `~/.local/bin/videotrans`;
+- laadib kausta `~/tools/whisper-models/` alla mudelid. Juba olemasolevaid faile uuesti alla ei laadita.
+  - `taltech-et-verbatim-ggml.bin`: eesti keele mudel, umbes 1,6 GB;
+  - `ggml-silero-v6.2.0.bin`: VAD, umbes 1 MB;
+  - `ggml-large-v3-turbo-q5_0.bin`: muud keeled ja keele tuvastus, umbes 550 MB. See laaditakse ainult `--multilang` korral.
+- loob lohistamiseks rakenduse **Videotrans.app** kausta `/Applications` (kui sinna pole kirjutamisõigust, siis `~/Applications`).
+
+Kui `~/.local/bin` pole sinu `PATH`-is, lisa see faili `~/.zshrc`:
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+### 3B. Windows
+
+1. Klooni repo (vt eespool) või kopeeri kaust `videotrans` Windowsi arvutisse (näiteks `C:\Users\<nimi>\Developer\videotrans`).
+2. Topeltklõpsa failil **`install.cmd`**. Muude keelte mudeli saad juurde, kui käivitad PowerShellis:
+   ```powershell
+   cd $HOME\Developer\videotrans
+   powershell -ExecutionPolicy Bypass -File .\install.ps1 -MultiLang
+   ```
+3. Kokkuvõtte ja video-analüüsi jaoks paigalda Claude Code ja logi sisse (valikuline):
+   ```powershell
+   winget install -e --id Git.Git        # Claude Code vajab Windowsis Git for Windowsit
+   irm https://claude.ai/install.ps1 | iex
+   claude                                 # esimesel käivitusel logi sisse
+   ```
+
+`install.ps1` teeb järgmist:
+- paigaldab wingetiga **Python 3.12** ja **ffmpegi**, kui neid veel pole;
+- loob virtuaalkeskkonna `%LOCALAPPDATA%\videotrans\venv` ja lisab käsu `videotrans` kasutaja `PATH`-i (kehtib uutes akendes);
+- laadib whisper.cpp Windowsi versiooni GitHubist kausta `%LOCALAPPDATA%\videotrans\whisper`. Kui arvutis on **NVIDIA** videokaart, võetakse **CUDA**-versioon (Maci Metali asemel), muidu CPU-versioon. CPU-versiooni sundimiseks: `.\install.ps1 -Cpu`;
+- laadib mudelid samamoodi nagu Macis kausta `%USERPROFILE%\tools\whisper-models`;
+- teeb lohistamiseks otsetee **Videotrans** töölauale ja paremklõpsu menüüsse **Saada** (Send to).
+
+Kui winget puudub (vanem Windows 10), paigalda enne [App Installer](https://apps.microsoft.com/detail/9NBLGGH4NNS1) või Python ja ffmpeg käsitsi.
+
+### Kontroll
+
+```bash
 videotrans doctor
 ```
+Kõik kohustuslikud read peavad olema märgiga ✓. Valikulise osa (üldine mudel, Claude) puudumine ei takista eestikeelset kõnetuvastust.
 
-Kui mudelid on juba olemas kaustas `~/tools/whisper-models` (näiteks loengute töövoost), siis neid uuesti alla ei laadita.
+---
 
-## Kasutus
+## 4. Kasutamine
 
-**Lohistades:** lohista video ikoonile `~/Applications/Videotrans.app`. Ikooni võib panna ka Docki. Töö käib taustal. Kui see on valmis, ilmub teavitus ja valmis failid avatakse Finderis. Logi on failis `~/Library/Logs/videotrans.log`.
+### A. Lohistades (lihtsaim)
 
-**Terminalis:**
+**macOS**
+
+1. Ava Finderis **Applications** ja lohista **Videotrans.app** Docki.
+2. Lohista üks või mitu videot Docki ikoonile. Kui klõpsad ikoonil, avaneb failivalija.
+3. Töö käib taustal. Mitu faili töödeldakse järjest, mitte samal ajal.
+4. Iga faili valmimisel tuleb macOS-i teavitus ja Finder näitab valmis faile.
+
+Töö käiku saab jälgida logist:
 ```bash
-videotrans video.mp4                  # keel tuvastatakse automaatselt
-videotrans -l et loeng.mp4            # keel antud ette
-videotrans -l en -o ~/Desktop/out *.mp4
-videotrans --no-summary -f srt,vtt video.mov
-videotrans kaust/                     # kõik kaustas olevad videod
+tail -f ~/Library/Logs/videotrans.log
 ```
 
-Tulemused tekivad video kõrvale:
+Esimesel käivitusel võib macOS küsida luba teavitusteks või ligipääsuks kaustadele (näiteks Allalaadimised või OneDrive). Luba need.
 
-| Fail | Sisu |
+**Windows**
+
+1. Lohista üks või mitu videot töölaual ikoonile **Videotrans**. Teine võimalus: vali failid Exploreris, tee paremklõps ja vali **Saada → Videotrans** (Windows 11-s **Kuva rohkem suvandeid → Saada**).
+2. Avaneb konsooliaken, kus on näha töö käik. Mitu faili töödeldakse järjest.
+3. Iga faili valmimisel tuleb Windowsi teavitus ja Explorer näitab valmis faile. Kui kõik õnnestus, sulgub aken ise. Vea korral jääb aken lahti, et saaksid veateadet lugeda.
+4. Kui teed ikoonil topeltklõpsu, avaneb failivalija.
+
+Ära sulge konsooliakent enne lõppu, muidu töö katkeb. Juba tehtud osa (näiteks kõnetuvastus) jääb vahemällu ja järgmine kord jätkatakse sealt.
+
+### B. Terminalis
+
+```bash
+videotrans video.mp4                        # keel tuvastatakse automaatselt
+videotrans -l et loeng.mp4                  # keel ette antud (kiirem, ei tuvasta)
+videotrans -l en intervjuu.m4a              # ka helifailid
+videotrans -o ~/Desktop/tulemused *.mp4     # väljund teise kausta
+videotrans kaust/                           # kõik kaustas olevad video- ja helifailid
+videotrans --no-summary -f srt,vtt video.mov  # ainult subtiitrid, ilma Claude'ita
+videotrans --force video.mp4                # tee kõik uuesti (ignoreeri vahemälu)
+videotrans --vision loeng.mp4               # vaata ka videopilti (slaidid, nimed ekraanil)
+```
+
+| Võti | Tähendus |
 |---|---|
-| `nimi.et.srt`, `nimi.et.vtt` | subtiitrid (keelekood failinimes) |
-| `nimi.md` | kokkuvõte, peatükid ja transkriptsioon lõikudena ajatemplitega |
-| `nimi.txt` | puhas tekst |
-| `nimi.peatukid.txt` | YouTube'i kirjelduse jaoks: kokkuvõte ja peatükid kujul `0:00 …` |
+| `-l`, `--lang` | keel: `auto` (vaikimisi), `et`, `en`, `ru`, `fi` jne |
+| `-o`, `--out` | väljundkaust (vaikimisi video kõrval) |
+| `-f`, `--formats` | väljundvormingud komadega eraldatult: `srt,vtt,md,txt` |
+| `--no-summary` | ära koosta kokkuvõtet ega peatükke |
+| `--vision` / `--no-vision` | video-analüüs sisse/välja selle käivituse jaoks (vaikimisi seadistuse järgi, algselt väljas) |
+| `--force` | kustuta selle faili vahetulemused ja tee kõik uuesti |
+| `--notify` | süsteemi teavitus lõpus (macOS, Windows) |
+| `--reveal` | näita valmis faile Finderis / Exploreris |
+| `--choose` | kui faile pole antud, ava failivalija |
+| `--pause-on-error` | vea korral oota lõpus Enterit (Windowsi otsetee kasutab seda) |
 
-Vahetulemused jäävad vahemällu kausta `~/Library/Caches/videotrans/`. Kui käivitad sama faili uuesti, tehakse kohe valmis ainult väljundfailid. Kõik uuesti töötlemiseks lisa `--force`.
+Toetatud failitüübid: `.mp4 .mov .m4v .mkv .webm .avi .mp3 .m4a .wav .aac .flac .ogg`.
 
-Ka OneDrive'i või iCloudi „ainult pilves“ failid laaditakse vajadusel automaatselt alla.
+---
 
-## Seadistus
+### C. Video-analüüs (valikuline)
 
-`videotrans init` loob faili `~/.config/videotrans/config.toml`. Kõik selle väljad on valikulised: mudelite teed, lõimede arv, väljundvormingud, subtiitrite rea pikkus ning kokkuvõtte käsk.
-
-## Arendus
+Kõnetuvastus kuuleb nimesid ja termineid sageli valesti („tal tehh“ → TalTech). Kui videos on slaidid, ekraanisalvestus või nimesildid, saab rakendus need kaadritelt üle kontrollida.
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .venv/bin/pytest
+videotrans --vision loeng.mp4
 ```
+
+Mis toimub:
+1. ffmpeg võtab videost kaadrid: igal stseenivahetusel (uus slaid, uus kaader) ja vähemalt iga 30 sekundi järel, kokku kuni 40 vähendatud JPEG-pilti.
+2. `claude -p` vaatab kaadrid koos transkriptsiooniga läbi ja tagastab
+   - parandused: ainult sõnad, mille õige kuju on ekraanil selgelt kirjas (nimed, terminid, lühendid, numbrid);
+   - lühikirjelduse sellest, mis ekraanil on.
+3. Parandused rakenduvad enne subtiitrite tegemist. Ekraanikirjeldus antakse kaasa kokkuvõtte koostamisel.
+4. Faili `nimi.md` lõppu tuleb loetelu „Video põhjal parandatud“, kust näed, mida muudeti.
+
+**Kasutajaliidese tutvustused.** Kui kõneleja osutab ekraanile („vajutad siia“, „siit avaneb see“, „click here“), võetakse just nendel hetkedel lisakaadrid (kuni 30). Claude tuvastab, millist nuppu, menüüd, välja või vaadet mõeldi, ning
+- MD-transkriptsioonis lisatakse selle koha juurde märge, nt `vajutad siia. _[→ nupp „Ekspordi“ (paremas alanurgas)]_`;
+- kokkuvõttes ja peatükkides nimetatakse konkreetne nupp või menüü, mitte „siit“.
+
+Subtiitritesse ja TXT-faili neid märkeid ei lisata. Kui kaadrilt ei selgu, millele osutati, jäetakse märge ära. Ekraanisalvestustes on stseenivahetused väikesed (avaneb dialoog), seega tasub seadetes panna `scene_threshold = 0.1`.
+
+Kui video-analüüs ebaõnnestub, tehakse kõik muu ikkagi ära. Helifailide puhul jäetakse see vahele.
+
+Arvesta, et kaadrid saadetakse Claude'ile (kõnetuvastus ise jääb sinu arvutisse). See lisab ühe Claude'i päringu ja ~1–3 minutit faili kohta.
+
+Kui tahad, et lohistamine (**Videotrans.app** või Windowsi otsetee **Videotrans**) teeks seda alati, lülita see seadetes sisse (vt allpool `[vision]`).
+
+## 5. Tulemused
+
+Failid tekivad video kõrvale (või kausta, mille andsid `-o`-ga):
+
+| Fail | Sisu | Kasutus |
+|---|---|---|
+| `nimi.et.srt` | subtiitrid | YouTube, VLC, videotöötlusprogrammid |
+| `nimi.et.vtt` | subtiitrid (WebVTT) | veebileht (`<track>`) |
+| `nimi.md` | kokkuvõte, peatükid koos iga peatüki kokkuvõttega ja transkriptsioon lõikudena ajatemplitega | lugemiseks, märkmeteks, repos |
+| `nimi.txt` | puhas tekst lõikudena | kopeerimiseks, edasiseks töötluseks |
+| `nimi.md` lõpus „Video põhjal parandatud“ | ainult `--vision` korral: mis sõnad kaadrite järgi parandati | kontrolliks |
+| `nimi.peatukid.txt` | kokkuvõte ja peatükid kujul `0:00 Pealkiri` | YouTube'i kirjeldusse kopeerimiseks |
+
+Subtiitrifaili nimes on keelekood (`.et.`, `.en.`). Selle järgi tunnevad paljud mängijad keele ise ära.
+
+**YouTube'i peatükid:** kopeeri faili `nimi.peatukid.txt` sisu video kirjeldusse. Peatükid ilmuvad, kui kanalil on täiendavad funktsioonid (Advanced features) sisse lülitatud.
+
+---
+
+## 6. Seadistus (valikuline)
+
+```bash
+videotrans init     # loob ~/.config/videotrans/config.toml (Windowsis %USERPROFILE%\.config\videotrans\config.toml)
+```
+
+Näide:
+```toml
+[asr]
+threads = 8                 # rohkem lõimi = kiirem (kuni füüsiliste tuumade arvuni)
+max_context = 64            # väiksem = vähem kordustsükleid pikkades salvestustes
+
+[output]
+formats = ["srt", "md"]     # ainult need vormingud
+dir = "~/Desktop/transkriptsioonid"
+max_line = 37               # lühemad read (nt mobiili jaoks)
+
+[summary]
+enabled = false             # kokkuvõte vaikimisi välja
+
+[vision]
+enabled = true              # video-analüüs alati sisse (ka lohistamisel)
+max_frames = 60             # rohkem kaadreid pikkade slaidiesitluste jaoks
+scene_threshold = 0.1       # ekraanisalvestuste jaoks (väiksemad muutused loevad)
+```
+
+Kõik väljad ja vaikeväärtused on kommentaaridena kirjas ka failis, mille `videotrans init` loob. Teise seadistusfaili saab anda keskkonnamuutujaga `VIDEOTRANS_CONFIG`.
+
+| Jaotis | Väli | Vaikimisi | Tähendus |
+|---|---|---|---|
+| `[asr]` | `whisper_bin` | `whisper-cli` | whisper.cpp programm (nimi või täielik tee) |
+| | `ffmpeg_bin` | `ffmpeg` | ffmpeg programm |
+| | `model_et` | `~/tools/whisper-models/taltech-et-verbatim-ggml.bin` | eesti keele mudel |
+| | `model_multi` | `~/tools/whisper-models/ggml-large-v3-turbo-q5_0.bin` | muude keelte ja keele tuvastuse mudel |
+| | `vad_model` | `~/tools/whisper-models/ggml-silero-v6.2.0.bin` | VAD-mudel |
+| | `threads` | `6` | lõimede arv (kuni füüsiliste tuumade arvuni) |
+| | `max_context` | `64` | väiksem = vähem kordustsükleid pikkades salvestustes |
+| | `timeout_hours` | `6.0` | kõnetuvastuse ajapiir ühe faili kohta |
+| `[output]` | `formats` | `["srt", "vtt", "md", "txt"]` | väljundvormingud |
+| | `dir` | `""` | väljundkaust; tühi = video kõrvale |
+| | `max_line` | `42` | subtiitri rea pikkus märkides |
+| | `max_duration` | `7.0` | subtiitri suurim kestus sekundites |
+| `[summary]` | `enabled` | `true` | kokkuvõte ja peatükid |
+| | `command` | `["claude", "-p", "--output-format", "text"]` | käsk, millega kokkuvõte tehakse |
+| | `timeout_s` | `600` | ajapiir sekundites |
+| `[vision]` | `enabled` | `false` | video-analüüs vaikimisi sisse (ka lohistamisel) |
+| | `command` | `["claude", "-p", "--output-format", "text", "--allowedTools", "Read"]` | käsk video-analüüsiks |
+| | `interval_s` | `30.0` | vähemalt üks kaader iga N sekundi järel |
+| | `scene_threshold` | `0.3` | stseenivahetuse tundlikkus; väiksem = rohkem kaadreid. **Ekraanisalvestustele `0.1`** |
+| | `min_gap_s` | `2.0` | kahe kaadri vähim vahe sekundites |
+| | `max_frames` | `40` | kaadrite ülempiir video kohta |
+| | `ui_moments` | `true` | lisakaadrid hetkedel, kui kõneleja osutab ekraanile („vajutad siia“) |
+| | `max_ui_frames` | `30` | osutamishetkede kaadrite ülempiir |
+| | `width` | `768` | kaadri laius pikslites |
+| | `timeout_s` | `900` | ajapiir sekundites |
+| (ülemine tase) | `cache_dir` | süsteemi vahemälukaust | vahemälu asukoht (vt allpool) |
+
+---
+
+## 7. Vahemälu
+
+Vahetulemused (kõnetuvastus, kokkuvõte ja video-analüüs) salvestatakse kausta `~/Library/Caches/videotrans/<id>/` (Windowsis `%LOCALAPPDATA%\videotrans\cache\<id>\`). Kui käivitad sama faili uuesti, näiteks teises vormingus või teise väljundkausta, valmivad tulemused sekunditega. Suur helifail kustutatakse pärast töötlust.
+
+Kogu vahemälu kustutamiseks:
+```bash
+rm -rf ~/Library/Caches/videotrans                                  # macOS
+Remove-Item -Recurse $env:LOCALAPPDATA\videotrans\cache              # Windows (PowerShell)
+```
+
+---
+
+## 8. Uuendamine
+
+Kui kloonisid repo Gitiga:
+
+```bash
+cd ~/Developer/videotrans
+git pull
+```
+
+Pythoni koodi muudatused hakkavad kehtima kohe. Kui uuendus muudab paigaldust (uued mudelid, `install.sh` / `install.ps1` muudatused), käivita paigaldus uuesti: macOS-is `./install.sh --multilang`, Windowsis `install.cmd -MultiLang`. Juba olemasolevaid mudeleid uuesti alla ei laadita.
+
+whisper.cpp uuendamine: macOS-is `brew upgrade whisper-cpp`; Windowsis kustuta kaust `%LOCALAPPDATA%\videotrans\whisper` ja käivita `install.cmd` uuesti.
+
+---
+
+## 9. Tõrkeotsing
+
+| Sümptom | Lahendus |
+|---|---|
+| `videotrans: command not found` | lisa `~/.local/bin` `PATH`-i (vt paigaldus) või käivita `./install.sh` uuesti |
+| `whisper-cli puudub` / `ffmpeg puudub` | macOS: `brew install whisper-cpp ffmpeg`; Windows: käivita `install.cmd` uuesti ja ava uus aken |
+| Windows: `videotrans` pole tuntud käsk | ava uus PowerShelli aken (PATH uueneb ainult uutes akendes) |
+| Windows: kõnetuvastus on väga aeglane | NVIDIA kaardi korral kontrolli, et `videotrans doctor` näitab kausta `%LOCALAPPDATA%\videotrans\whisper`; kustuta see kaust ja käivita `install.cmd` uuesti, et saada CUDA-versioon. Ilma NVIDIA kaardita kasuta `-l et`, et keele tuvastus vahele jääks |
+| Windows: CUDA-versioon annab vea käivitamisel | uuenda NVIDIA draiverit või paigalda CPU-versioon: kustuta `%LOCALAPPDATA%\videotrans\whisper` ja käivita `.\install.ps1 -Cpu` |
+| Windows: teavitust ei tule | kontrolli, et teavitused on Windowsi seadetes lubatud (PowerShell kui saatja); failid tehakse ikka valmis |
+| `Whisperi mudel puudub` | `./install.sh` (eesti) või `./install.sh --multilang` (muud keeled) |
+| Ingliskeelne video tuli eesti keeles | üldine mudel puudub, nii et tööriist eeldas eesti keelt: `./install.sh --multilang` või `-l en` |
+| Vale keel tuvastati | anna keel ette: `-l et` |
+| Kokkuvõtet pole, failis `.md` ainult transkriptsioon | kontrolli, et `claude -p "tere"` vastab terminalis (paigaldatud, sisse logitud, plaan lubab Claude Code'i); muidu kasuta `--no-summary` |
+| `git clone` annab `Repository not found` | repo on privaatne: palu omanikul see sulle jagada ja logi Gitis sisse oma GitHubi kontoga |
+| Kordused või mõttetu tekst vaiksetes kohtades | kontrolli, et VAD-mudel on olemas (`videotrans doctor`); vajadusel vähenda `max_context` (nt 32) |
+| `faili ei saanud lugeda/pilvest alla laadida` | ava fail Finderis või vali **Download Now**; kontrolli võrku |
+| Lohistamisel ei juhtu midagi | vaata `~/Library/Logs/videotrans.log`; macOS võib küsida luba kausta lugemiseks |
+| Video-analüüs ei paranda midagi | parandatakse ainult siis, kui õige kuju on kaadril selgelt kirjas; slaidirohke video puhul suurenda `max_frames` või vähenda `scene_threshold` |
+| Tahan tulemused nullist uuesti | `videotrans --force video.mp4` |
+
+---
+
+## 10. Eemaldamine
+
+```bash
+rm -rf ~/.local/share/videotrans ~/.local/bin/videotrans /Applications/Videotrans.app ~/Applications/Videotrans.app \
+       ~/Library/Caches/videotrans ~/.config/videotrans ~/Library/Logs/videotrans.log
+```
+Windowsis (PowerShell):
+```powershell
+Remove-Item -Recurse $env:LOCALAPPDATA\videotrans, $HOME\.config\videotrans
+Remove-Item "$([Environment]::GetFolderPath('Desktop'))\Videotrans.lnk", "$([Environment]::GetFolderPath('SendTo'))\Videotrans.lnk"
+```
+ning eemalda kasutaja `PATH`-ist `%LOCALAPPDATA%\videotrans\bin`.
+
+Mudelid kaustas `~/tools/whisper-models/` (Windowsis `%USERPROFILE%\tools\whisper-models`) jäävad alles, sest neid võivad kasutada ka teised tööriistad. Kui neid pole vaja, kustuta kaust käsitsi. Lõpuks kustuta ka kloonitud kaust `videotrans`.
+
+---
+
+## 11. Arendus
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+.venv/bin/pytest
+```
+
+Ülesehitus:
+```
+src/videotrans/
+  cli.py        käsurida ja töövoog (process)
+  asr.py        heli eraldamine, keele tuvastus, whisper.cpp, järeltöötlus
+  subtitles.py  segmenteerimine, SRT/VTT/MD/TXT
+  summary.py    kokkuvõte ja peatükid (claude -p)
+  vision.py     valikuline video-analüüs: kaadrid + parandused (claude -p)
+  config.py     ~/.config/videotrans/config.toml
+  osutil.py     platvormi erisused: kaustad, programmide leidmine, teavitus, Finder/Explorer
+tests/          testid võltsitud whisper-cli-ga
+install.sh      macOS: paigaldus, mudelid ja Videotrans.app
+install.ps1     Windows: paigaldus, whisper.cpp, mudelid ja otseteed (install.cmd käivitab selle)
+```
+
+Testid kasutavad võltsitud `whisper-cli` skripti ja käivituvad macOS-is ning Linuxis. Windowsi eriosa (kaustad, `.cmd`-failide leidmine, teavitus, Explorer) testitakse platvormi võltsides.
