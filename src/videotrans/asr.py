@@ -69,19 +69,60 @@ def extract_audio(cfg: AsrConfig, video: Path, out_wav: Path) -> Path:
 
 # --- keele tuvastus ----------------------------------------------------------------------------
 
-_LANG_RE = re.compile(r"auto-detected language:\s*([a-z]{2,3})", re.I)
+_LANG_RE = re.compile(r"auto-detected language:\s*([a-z]{2,3})(?:\s*\(p\s*=\s*([\d.]+)\))?", re.I)
+DETECT_CLIP_S = 30
+DETECT_POINTS = (0.1, 0.35, 0.6, 0.85)  # proovikohad salvestuse pikkuse suhtes
+
+
+def wav_duration(wav: Path) -> float:
+    """16 kHz mono 16-bit PCM: 32 000 baiti sekundis (44-baidine päis)."""
+    return max(wav.stat().st_size - 44, 0) / 32000
+
+
+def _detect_clip(cfg: AsrConfig, model: Path, wav: Path) -> tuple[str, float] | None:
+    cmd = [cfg.whisper_bin, "-m", str(model), "-f", str(wav), "-l", "auto", "-dl", "-t", str(cfg.threads)]
+    r = osutil.run(cmd, capture_output=True, text=True, timeout=600)
+    m = _LANG_RE.search((r.stderr or "") + (r.stdout or ""))
+    if not m:
+        return None
+    return m.group(1).lower(), float(m.group(2) or 1.0)
 
 
 def detect_language(cfg: AsrConfig, wav: Path, log=print) -> str:
-    """Üldise mudeliga esimese ~30 s põhjal; kui üldist mudelit pole, eeldame eesti keelt."""
+    """Üldise mudeliga mitmest kohast võetud 30 s lõikude põhjal (kaalutud hääletus).
+
+    Ainult alguse järgi otsustamine eksib koosolekusalvestustes, mis algavad vaikuse, müra või
+    paari ingliskeelse sõnaga („Yeah…“), kuigi jutt on eesti keeles. whisper-cli `-dl` ei arvesta
+    nihet (`-ot`), seega lõigatakse proovid ffmpegiga eraldi failidesse.
+    Kui üldist mudelit pole, eeldame eesti keelt.
+    """
     model = Path(cfg.model_multi).expanduser()
     if not model.exists():
         log("  (üldine Whisperi mudel puudub – eeldan eesti keelt; vt `videotrans doctor`)")
         return "et"
-    cmd = [cfg.whisper_bin, "-m", str(model), "-f", str(wav), "-l", "auto", "-dl", "-t", str(cfg.threads)]
-    r = osutil.run(cmd, capture_output=True, text=True, timeout=600)
-    m = _LANG_RE.search((r.stderr or "") + (r.stdout or ""))
-    return m.group(1).lower() if m else "et"
+    dur = wav_duration(wav)
+    if dur <= DETECT_CLIP_S * 3:
+        found = _detect_clip(cfg, model, wav)
+        return found[0] if found else "et"
+    votes: dict[str, float] = {}
+    clip = wav.with_name("lang-probe.wav")
+    try:
+        for frac in DETECT_POINTS:
+            start = max(0.0, min(dur * frac, dur - DETECT_CLIP_S))
+            r = osutil.run([cfg.ffmpeg_bin, "-nostdin", "-y", "-loglevel", "error", "-ss", f"{start:.1f}",
+                            "-t", str(DETECT_CLIP_S), "-i", str(wav), "-c:a", "pcm_s16le", str(clip)],
+                           capture_output=True, text=True)
+            if r.returncode != 0 or not clip.exists():
+                continue
+            found = _detect_clip(cfg, model, clip)
+            if found:
+                votes[found[0]] = votes.get(found[0], 0.0) + found[1]
+    finally:
+        clip.unlink(missing_ok=True)
+    if not votes:
+        return "et"
+    log("  keele tuvastus: " + ", ".join(f"{k} {v:.2f}" for k, v in sorted(votes.items(), key=lambda x: -x[1])))
+    return max(votes.items(), key=lambda x: (x[1], x[0] == "et"))[0]
 
 
 # --- järeltöötlus (sama, mis loengute töövoos) ---------------------------------------------------

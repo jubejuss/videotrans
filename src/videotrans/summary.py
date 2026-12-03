@@ -12,7 +12,9 @@ LANG_NAMES = {"et": "eesti", "en": "inglise", "ru": "vene", "fi": "soome", "de":
 PROMPT = """Allpool on video automaatne transkriptsioon (kõnetuvastus, võib sisaldada vigu ja kordusi).
 Iga lõigu ees on ajatempel [m:ss] või [h:mm:ss]. Video: „{title}“. Transkriptsiooni keel: {lang}.
 
-Tagasta AINULT JSON (ilma markdowni ja selgitusteta), kirjutatud {out_lang} keeles:
+Tagasta AINULT JSON (ilma markdowni ja selgitusteta). Kirjuta kokkuvõte ja peatükid SAMAS KEELES, milles
+transkriptsioon valdavalt on (eeldatavalt {out_lang} keeles). Kui transkriptsioon on tegelikult mõnes muus
+keeles (keeletuvastus võib eksida), kasuta seda keelt, mitte ülaltoodut:
 {{
   "summary": "2–5 lauset: millest video räägib ja mis on peamised mõtted; loomulik, selge keel",
   "chapters": [{{"t": "0:00", "title": "lühike peatüki nimi",

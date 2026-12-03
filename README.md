@@ -7,7 +7,7 @@
 ## 1. Mida see teeb
 
 1. Eraldab videost heli (16 kHz mono WAV). Kui fail on OneDrive'is või iCloudis ainult pilves, laaditakse see enne alla.
-2. Tuvastab keele, kui seda pole ette antud.
+2. Tuvastab keele, kui seda pole ette antud. Selleks kuulatakse nelja 30-sekundilist lõiku salvestuse eri kohtadest (mitte ainult algust), nii et koosolek, mis algab mõne ingliskeelse sõnaga, tuvastatakse ikkagi eestikeelsena. Kokkuvõte kirjutatakse samas keeles, milles transkriptsioon on.
 3. Tuvastab kõne whisper.cpp-ga:
    - eesti keele puhul TalTechi mudeliga `TalTechNLP/whisper-large-v3-turbo-et-verbatim-2604`;
    - muude keelte puhul üldise mudeliga Whisper large-v3-turbo;

@@ -308,3 +308,34 @@ def test_ui_moments_end_to_end(env, tmp_path):
     md = (tmp_path / "demo.md").read_text()
     assert "_[→ nupp „Käivita“]_" in md
     assert "Käivita" not in (tmp_path / "demo.et.srt").read_text()  # subtiitritesse ei lähe
+
+
+def test_language_detection_samples_whole_recording(env, tmp_path, monkeypatch):
+    """Koosolek algab ingliskeelse „Yeah…“-ga, aga jutt on eesti keeles: ainult algus annaks vale keele."""
+    cfg, _ = env
+    wav = tmp_path / "long.wav"
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono",
+                    "-t", "200", "-c:a", "pcm_s16le", str(wav)], check=True)
+    answers = iter([("en", 0.38), ("et", 0.99), ("et", 0.99), ("et", 0.98)])
+    clips = []
+
+    def fake_clip(_cfg, _model, clip):
+        clips.append(clip.stat().st_size)
+        return next(answers)
+
+    monkeypatch.setattr(asr, "_detect_clip", fake_clip)
+    assert asr.detect_language(cfg.asr, wav, log=lambda m: None) == "et"
+    assert len(clips) == 4 and all(abs(s - 30 * 32000) < 32000 for s in clips)  # neli 30 s lõiku
+    assert not (tmp_path / "lang-probe.wav").exists()
+
+
+def test_summary_prompt_follows_transcript_language():
+    seen = {}
+
+    def run(prompt):
+        seen["p"] = prompt
+        return '{"summary": "x", "chapters": []}'
+
+    words = [subtitles.Word("Tere.", 0.0, 1.0, "", 0)]
+    summary.generate(summary.SummaryConfig(), words, "t", "en", run=run)
+    assert "SAMAS KEELES" in seen["p"] and "inglise keeles" in seen["p"]
